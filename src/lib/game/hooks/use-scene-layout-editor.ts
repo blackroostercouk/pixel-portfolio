@@ -272,7 +272,7 @@ export function useSceneLayoutEditor(
           const best = [scene, local, snapshot]
             .filter(Boolean)
             .reduce((a, b) => ((b!.sprites.length > a!.sprites.length) ? b : a));
-          return best ?? scene;
+          return best && best !== scene ? { ...scene, sprites: best.sprites } : scene;
         });
 
         if (!cancelled && scenes.length > 0) {
