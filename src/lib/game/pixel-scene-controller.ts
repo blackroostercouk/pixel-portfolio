@@ -694,6 +694,8 @@ export class PixelSceneController {
   private scaledSceneRoot: Container | null = null;
   private environmentSpritesById = new Map<string, Sprite>();
   private layoutEditableSpritesById = new Map<string, LayoutEditableSpriteRuntime>();
+  /** Sprites this build could not draw. They stay in every snapshot, or saving would delete them. */
+  private skippedSprites: LayoutSpriteSnapshot[] = [];
   private collectedLayoutSpriteIds = new Set<string>();
   private customLightsById = new Map<string, CustomLightRuntime>();
   private runtimeSmokeSystemsById = new Map<string, SceneThreeChimneySmokeSystem>();
@@ -1951,6 +1953,7 @@ export class PixelSceneController {
   getLayoutSnapshot() {
     return Array.from(this.layoutEditableSpritesById.values())
       .map((entry) => this.createLayoutSnapshot(entry))
+      .concat(this.skippedSprites)
       .sort((left, right) => left.id.localeCompare(right.id));
   }
 
@@ -2296,6 +2299,7 @@ export class PixelSceneController {
             assetId: spriteConfig.assetId,
             src: spriteConfig.src,
           });
+          this.skippedSprites.push(spriteConfig as LayoutSpriteSnapshot);
           continue;
         }
 
