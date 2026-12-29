@@ -100,6 +100,8 @@ type PixelSceneControllerOptions = {
   }) => void;
   getInteractionOverrideMessage?: (objectId: string) => string | null;
   onMoveActionFinished?: (sourceId: string) => void;
+  /** Places the main character off the left edge until startWalkIn() is called. */
+  walkInFromLeft?: boolean;
   getDefaultObjectActionId?: (objectId: string) => string | null;
 };
 type UpdatableActor = {
@@ -195,6 +197,8 @@ type SceneWalkInCharacterRuntime = {
   walkSpeed: number;
   hasEntered: boolean;
   skipEntryWalk: boolean;
+  /** Set from the build until the walk in from the left ends or the visitor takes over. */
+  isWalkingIn: boolean;
   targetX: number | null;
   inputDirection: -1 | 0 | 1;
 };
@@ -795,6 +799,16 @@ export class PixelSceneController {
     return sprite;
   }
 
+  /**
+   * Draws a frame and returns the canvas holding it. Read it right away: the browser
+   * clears a WebGL canvas once the current task ends.
+   */
+  renderFrame() {
+    if (!this.app) return null;
+    this.app.render();
+    return this.app.canvas;
+  }
+
   async mount(host: HTMLElement) {
     this.host = host;
 
@@ -1016,11 +1030,33 @@ export class PixelSceneController {
     this.showBubble("character");
   }
 
+  startWalkIn() {
+    const runtime = this.sceneWalkInCharacterRuntime;
+    if (!runtime?.isWalkingIn || this.isLayoutModeEnabled || !this.scaledSceneRoot) return;
+    // The scene is drawn smaller than the screen, so x = 0 is well inside it. Start a
+    // full sprite width beyond the real left edge.
+    runtime.sprite.position.x = this.scaledSceneRoot.toLocal({ x: 0, y: 0 }).x - runtime.walkWidth;
+    runtime.targetX = runtime.idleX;
+  }
+
+  private finishWalkIn() {
+    const runtime = this.sceneWalkInCharacterRuntime;
+    if (!runtime?.isWalkingIn) return;
+    runtime.isWalkingIn = false;
+    runtime.targetX = null;
+    runtime.sprite.position.x = runtime.idleX;
+    runtime.sprite.scale.x = Math.abs(runtime.sprite.scale.x);
+    runtime.animator.setSize(runtime.idleWidth, runtime.height);
+    runtime.animator.play(runtime.idleClip);
+    this.syncWalkInCharacterShadow();
+  }
+
   setLayoutMode(enabled: boolean) {
     this.isLayoutModeEnabled = enabled;
 
     // Put moved sprites back before editing, so their saved position stays untouched.
     if (enabled) {
+      this.finishWalkIn();
       this.stopSequence();
       for (const entry of this.layoutEditableSpritesById.values()) {
         this.resetLayoutSpriteMotion(entry);
@@ -3482,7 +3518,11 @@ export class PixelSceneController {
 
     sprite.label = config.id;
     sprite.anchor.set(config.anchorX, config.anchorY);
-    sprite.position.set(skipEntryWalk ? config.x : config.x - 520, config.y);
+    // A walk in is an ordinary walk to a target, so a click or an arrow key can redirect it.
+    const walksInFromLeft = skipEntryWalk && Boolean(this.options.walkInFromLeft);
+    // Until startWalkIn() knows where the screen edge is, wait far outside any screen.
+    const startX = walksInFromLeft ? -10_000 : skipEntryWalk ? config.x : config.x - 520;
+    sprite.position.set(startX, config.y);
     sprite.width = skipEntryWalk ? idleWidth : walkWidth;
     sprite.height = skipEntryWalk ? idleHeight : walkHeight;
     if (config.scaleX !== undefined || config.scaleY !== undefined) {
@@ -3521,6 +3561,7 @@ export class PixelSceneController {
       walkSpeed: 0.11,
       hasEntered: skipEntryWalk,
       skipEntryWalk,
+      isWalkingIn: walksInFromLeft,
       targetX: null,
       inputDirection: 0,
     };
@@ -3652,6 +3693,7 @@ export class PixelSceneController {
     if (Math.abs(distance) <= 4) {
       runtime.sprite.position.x = runtime.targetX;
       runtime.targetX = null;
+      runtime.isWalkingIn = false;
       runtime.animator.setSize(runtime.idleWidth, runtime.height);
       runtime.animator.play(runtime.idleClip);
       runtime.sprite.scale.x = Math.abs(runtime.sprite.scale.x);
@@ -3784,6 +3826,7 @@ export class PixelSceneController {
       return;
     }
 
+    runtime.isWalkingIn = false;
     runtime.targetX = Math.max(WALKABLE_GROUND_MIN_X, Math.min(WALKABLE_GROUND_MAX_X, localPoint.x));
     this.hideActionMenuIcons();
     this.hideBubble("character");
@@ -3799,6 +3842,7 @@ export class PixelSceneController {
     }
 
     runtime.inputDirection = direction;
+    if (direction !== 0) runtime.isWalkingIn = false;
 
     if (direction !== 0 && runtime.isTalking) {
       runtime.isTalking = false;

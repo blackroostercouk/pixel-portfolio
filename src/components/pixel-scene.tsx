@@ -7,6 +7,7 @@ import Link from "@tiptap/extension-link";
 import StarterKit from "@tiptap/starter-kit";
 import { useEditor } from "@tiptap/react";
 import { PixelSceneController } from "@/lib/game/pixel-scene-controller";
+import { playParticleDissolve } from "@/lib/game/effects/particle-dissolve";
 import { useGameSession } from "@/lib/game/hooks/use-game-session";
 import { useRainAudio } from "@/lib/game/hooks/use-rain-audio";
 import { useAvatarDrawer } from "@/lib/game/hooks/use-avatar-drawer";
@@ -150,6 +151,30 @@ export function PixelScene() {
   const { registerInventoryItemRef } = useInventoryAnimations(game.inventoryItems);
   const infoModal = useInfoModal({ onCollect: game.addDynamicInventoryItem });
   const layout = useSceneLayoutEditor(currentScene.id, controllerRef);
+
+  // The scene change transition: the old scene breaks into particles, and once the new
+  // scene is built it gathers out of particles on the black screen.
+  const sceneKey =
+    currentScene.id === "scene-builder" ? `${currentScene.id}:${layout.activeBuilderSceneId}` : currentScene.id;
+  const sceneKeyRef = useRef(sceneKey);
+  sceneKeyRef.current = sceneKey;
+  const isLayoutModeRef = useRef(isLayoutModeEnabled);
+  isLayoutModeRef.current = isLayoutModeEnabled;
+  const transitionRef = useRef<ReturnType<typeof playParticleDissolve> | null>(null);
+  const revealScene = () => {
+    const transition = transitionRef.current;
+    if (!transition) return;
+    void transition.finished.then(() => {
+      if (transitionRef.current !== transition) return;
+      transition.reveal(controllerRef.current?.renderFrame() ?? null, () => {
+        transitionRef.current = null;
+        controllerRef.current?.startWalkIn();
+      });
+    });
+  };
+  useEffect(() => () => transitionRef.current?.close(), []);
+  // The last scene that finished building, so a rebuild of it does not walk in again.
+  const enteredSceneKeyRef = useRef<string | null>(null);
 
   // Runs a sprite's "On Complete" action. The controller's callbacks are created
   // once, so they reach the latest version through this ref.
@@ -429,9 +454,19 @@ export function PixelScene() {
     if (!host) return;
 
     let isMounted = true;
+    let isBuilt = false;
+    const builtSceneKey = sceneKey;
     const activeBuilderScene = layout.activeBuilderScene;
+    // Scenes named "... In" or "... Interior" are indoors. The character walks into the others.
+    const walksIn =
+      currentScene.id === "scene-builder" &&
+      !!activeBuilderScene &&
+      !/\b(in|interior)$/i.test(activeBuilderScene.label.trim()) &&
+      enteredSceneKeyRef.current !== sceneKey &&
+      !isLayoutModeEnabled;
     const controller = new PixelSceneController({
       sceneId: currentScene.id,
+      walkInFromLeft: walksIn,
       onLoadProgress: (p) => setLoadProgress(p),
       runtimeSceneBackgroundSrc: currentScene.id === "scene-builder"
         ? (activeBuilderScene?.backgroundLayers?.length ? null : (activeBuilderScene?.backgroundSrc ?? null))
@@ -803,8 +838,13 @@ export function PixelScene() {
       controller.setLayoutMode(isLayoutModeEnabled);
       host.focus();
       if (isMounted) {
+        isBuilt = true;
         setIsReady(true);
         setSceneBuild((n) => n + 1);
+        enteredSceneKeyRef.current = sceneKey;
+        // Behind a transition the walk starts once the screen has lifted.
+        if (transitionRef.current) revealScene();
+        else controller.startWalkIn();
       }
     };
 
@@ -814,6 +854,12 @@ export function PixelScene() {
     return () => {
       isMounted = false;
       resizeObserver.disconnect();
+      // This effect also rebuilds the same scene after an edit, and the editor switches
+      // scenes often, so only a real scene change outside layout mode gets the transition.
+      if (isBuilt && sceneKeyRef.current !== builtSceneKey && !isLayoutModeRef.current && !transitionRef.current) {
+        const frame = controller.renderFrame();
+        if (frame) transitionRef.current = playParticleDissolve(frame);
+      }
       controller.destroy();
       controllerRef.current = null;
     };
