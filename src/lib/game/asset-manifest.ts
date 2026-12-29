@@ -72,6 +72,121 @@ const sceneTwoCharacterWalkAssets = Array.from({ length: 34 }, (_, index) => {
   };
 });
 
+const sceneTwoCharacterTalkAssets = Array.from({ length: 25 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+
+  return {
+    alias: `scene2-character-talk-${frameNumber}`,
+    src: `/assets/scene/scene2-character-talk/frame_${frameNumber}.png`,
+  };
+});
+
+const vinylTurningAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `vinyl-turning-${frameNumber}`,
+    src: `/assets/scene/vinyl-turning/frame_${frameNumber}.webp`,
+  };
+});
+
+const workingDeskAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `working-desk-${frameNumber}`,
+    src: `/assets/scene/working-desk/frame_${frameNumber}.webp`,
+  };
+});
+
+const statueAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `statue-${frameNumber}`,
+    src: `/assets/scene/statue/frame_${frameNumber}.webp`,
+  };
+});
+
+const twoCharacterFightAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `two-character-fight-${frameNumber}`,
+    src: `/assets/scene/two-character-fight/frame_${frameNumber}.webp`,
+  };
+});
+
+const smallBreathAndBreAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `small-breath-and-bre-${frameNumber}`,
+    src: `/assets/scene/small-breath-and-bre/frame_${frameNumber}.webp`,
+  };
+});
+
+const theHandsEmergeFroAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `the-hands-emerge-fro-${frameNumber}`,
+    src: `/assets/scene/the-hands-emerge-fro/frame_${frameNumber}.webp`,
+  };
+});
+
+const dontChangeTheImaAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `dont-change-the-ima-${frameNumber}`,
+    src: `/assets/scene/dont-change-the-ima/frame_${frameNumber}.webp`,
+  };
+});
+
+const animateOnlySubtleAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `animate-only-subtle-${frameNumber}`,
+    src: `/assets/scene/animate-only-subtle/frame_${frameNumber}.webp`,
+  };
+});
+
+const characterSlightlyTAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `character-slightly-t-${frameNumber}`,
+    src: `/assets/scene/character-slightly-t/frame_${frameNumber}.webp`,
+  };
+});
+
+const characterV2IdleAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+
+  return {
+    alias: `character-v2-idle-${frameNumber}`,
+    src: `/assets/scene/character-v2-idle/frame_${frameNumber}.webp`,
+  };
+});
+
+const characterV2WalkAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+
+  return {
+    alias: `character-v2-walk-${frameNumber}`,
+    src: `/assets/scene/character-v2-walk/frame_${frameNumber}.webp`,
+  };
+});
+
+const webflowTypingAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `webflow-typing-${frameNumber}`,
+    src: `/assets/scene/webflow-typing/frame_${frameNumber}.webp`,
+  };
+});
+
+const typingGentlyAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+  return {
+    alias: `typing-gently-${frameNumber}`,
+    src: `/assets/scene/typing-gently/frame_${frameNumber}.webp`,
+  };
+});
+
 const windTurbineAssets = Array.from({ length: 36 }, (_, index) => {
   const frameNumber = index.toString().padStart(3, "0");
 
@@ -87,22 +202,20 @@ export const sceneAssetsManifest: AssetsManifest = {
       name: "shared",
       assets: [
         { alias: "logo", src: "/assets/logo.webp" },
+        { alias: "background", src: "/assets/scene/background_moon.webp" },
         { alias: "bubble", src: "/assets/scene/bubble_an.webp" },
         { alias: "bubbleMouse", src: "/assets/scene/bubble_mouse.webp" },
         { alias: "infoIcon", src: "/assets/scene/info_icon.webp" },
         { alias: "collectIcon", src: "/assets/scene/collect_icon.webp" },
         { alias: "character", src: "/assets/scene/karakter.webp" },
         { alias: "cat", src: "/assets/scene/kedi.webp" },
-      ],
-    },
-    {
-      name: "scene-1",
-      assets: [
-        { alias: "background", src: "/assets/scene/background_moon.webp" },
         { alias: "lamp", src: "/assets/scene/lamba.webp" },
         { alias: "bench", src: "/assets/scene/bank.webp" },
         { alias: "bag", src: "/assets/scene/bag.webp" },
         { alias: "raincot", src: "/assets/scene/raincot.webp" },
+        { alias: "trash", src: "/assets/scene/cop.webp" },
+        { alias: "coffee", src: "/assets/scene/kahve.webp" },
+        { alias: "sign", src: "/assets/scene/tabela.webp" },
         { alias: "knottyAds", src: "/assets/scene/knottyones/ads.webp" },
         { alias: "knottyBasket1", src: "/assets/scene/knottyones/basket_1.webp" },
         { alias: "knottyBasket2", src: "/assets/scene/knottyones/basket_2.webp" },
@@ -124,38 +237,13 @@ export const sceneAssetsManifest: AssetsManifest = {
         { alias: "knottyStone", src: "/assets/scene/knottyones/stone.webp" },
         { alias: "knottyTable", src: "/assets/scene/knottyones/table.webp" },
         { alias: "knottyWhole", src: "/assets/scene/knottyones/whole.webp" },
-        { alias: "trash", src: "/assets/scene/cop.webp" },
-        { alias: "coffee", src: "/assets/scene/kahve.webp" },
-        { alias: "sign", src: "/assets/scene/tabela.webp" },
-        ...characterIdleAssets,
-        ...characterCloseLaptopAssets,
-        ...catIdleAssets,
-        ...lampIdleAssets,
-        ...trashMouseIdleAssets,
-      ],
-    },
-    {
-      name: "scene-2",
-      assets: [
         { alias: "backgroundScene2", src: "/assets/scene/scene_second.webp" },
         { alias: "scene2Character", src: "/assets/scene/scene2-character/frame_000.webp" },
-        ...sceneTwoCharacterAssets,
-        ...sceneTwoCharacterWalkAssets,
-      ],
-    },
-    {
-      name: "scene-3",
-      assets: [
         { alias: "backgroundScene3", src: "/assets/scene/shopify/shopify_bg.webp" },
         { alias: "shopifyHouse", src: "/assets/scene/shopify/shopify_house.webp" },
         { alias: "shopifyBoxes", src: "/assets/scene/shopify/kutular.webp" },
         { alias: "shopifyFlowerBasket", src: "/assets/scene/shopify/cicek_sepeti.webp" },
         { alias: "shopifyUmbrella", src: "/assets/scene/shopify/shopify_umbrella.webp" },
-      ],
-    },
-    {
-      name: "scene-4",
-      assets: [
         { alias: "backgroundScene4", src: "/assets/scene/webflow/webflow_bg.webp" },
         { alias: "webflowMainPart", src: "/assets/scene/webflow/main_part.webp" },
         { alias: "webflowCube1", src: "/assets/scene/webflow/cube_1.webp" },
@@ -182,8 +270,57 @@ export const sceneAssetsManifest: AssetsManifest = {
         { alias: "webflowDirection", src: "/assets/scene/webflow/webflow_direction.webp" },
         { alias: "ufo", src: "/assets/scene/ufo/frame_010.webp" },
         { alias: "windTurbine", src: "/assets/scene/wind-turbine/frame_000.webp" },
+        { alias: "statue", src: "/assets/scene/statue/frame_000.webp" },
+        { alias: "workingDesk", src: "/assets/scene/working-desk/frame_000.webp" },
+        { alias: "vinylTurning", src: "/assets/scene/vinyl-turning/frame_000.webp" },
+        { alias: "twoCharacterFight", src: "/assets/scene/two-character-fight/frame_000.webp" },
+        { alias: "smallBreathAndBre", src: "/assets/scene/small-breath-and-bre/frame_000.webp" },
+        { alias: "characterSlightlyT", src: "/assets/scene/character-slightly-t/frame_000.webp" },
+        { alias: "animateOnlySubtle", src: "/assets/scene/animate-only-subtle/frame_000.webp" },
+        { alias: "dontChangeTheIma", src: "/assets/scene/dont-change-the-ima/frame_000.webp" },
+        { alias: "theHandsEmergeFro", src: "/assets/scene/the-hands-emerge-fro/frame_000.webp" },
+        { alias: "typingGently", src: "/assets/scene/typing-gently/frame_000.webp" },
+        { alias: "webflowTyping", src: "/assets/scene/webflow-typing/frame_000.webp" },
+        // Spritesheet: loading it registers the frog-jump-000..035 textures.
+        { alias: "frogJumpSheet", src: "/assets/scene/frog-jump/frog-jump.json" },
+        { alias: "frogIdleSheet", src: "/assets/scene/frog-idle/frog-idle.json" },
+        { alias: "copperIdleSheet", src: "/assets/scene/copper-idle/copper-idle.json" },
+        { alias: "mossIdleSheet", src: "/assets/scene/moss-idle/moss-idle.json" },
+        { alias: "mossWalkSheet", src: "/assets/scene/moss-walk/moss-walk.json" },
+        { alias: "mossPickupSheet", src: "/assets/scene/moss-pickup/moss-pickup.json" },
+        { alias: "mossLanternWalkSheet", src: "/assets/scene/moss-lantern-walk/moss-lantern-walk.json" },
+        { alias: "mechanicalFrogTamerSheet", src: "/assets/scene/mechanical-frog-tamer/mechanical-frog-tamer.json" },
+        { alias: "mechaFrogWaveSheet", src: "/assets/scene/mecha-frog-wave/mecha-frog-wave.json" },
+        { alias: "mechaFrogLookUpSheet", src: "/assets/scene/mecha-frog-look-up/mecha-frog-look-up.json" },
+        { alias: "ravenSheet", src: "/assets/scene/raven/raven.json" },
+        { alias: "vesperIdleSheet", src: "/assets/scene/vesper-idle/vesper-idle.json" },
+        { alias: "creationMachineSheet", src: "/assets/scene/creation-machine/creation-machine.json" },
+        { alias: "willowTreeSheet", src: "/assets/scene/willow-tree/willow-tree.json" },
+        { alias: "mechaFrogCrouchSheet", src: "/assets/scene/mecha-frog-crouch/mecha-frog-crouch.json" },
+        { alias: "characterV2", src: "/assets/scene/character-v2-idle/frame_000.webp" },
+        ...characterIdleAssets,
+        ...characterCloseLaptopAssets,
+        ...catIdleAssets,
+        ...lampIdleAssets,
+        ...trashMouseIdleAssets,
+        ...sceneTwoCharacterAssets,
+        ...sceneTwoCharacterWalkAssets,
+        ...sceneTwoCharacterTalkAssets,
         ...ufoAssets,
         ...windTurbineAssets,
+        ...statueAssets,
+        ...workingDeskAssets,
+        ...vinylTurningAssets,
+        ...twoCharacterFightAssets,
+        ...smallBreathAndBreAssets,
+        ...characterSlightlyTAssets,
+        ...animateOnlySubtleAssets,
+        ...dontChangeTheImaAssets,
+        ...theHandsEmergeFroAssets,
+        ...typingGentlyAssets,
+        ...webflowTypingAssets,
+        ...characterV2IdleAssets,
+        ...characterV2WalkAssets,
       ],
     },
   ],

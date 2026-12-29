@@ -8,16 +8,32 @@ import {
   BUILDER_ANIMATED_PRESET_OPTIONS as _unused,
 } from "@/lib/game/builder-constants";
 import type { PixelSceneController } from "@/lib/game/pixel-scene-controller";
-import type { SceneThreeSmokeControls, LayoutSpriteSnapshot, SceneSpriteRainSplashSegmentConfig } from "@/lib/game/types";
+import type { SceneThreeSmokeControls, LayoutSpriteSnapshot, SceneSpriteRainSplashSegmentConfig, CollectibleItemDefinition } from "@/lib/game/types";
 import type { SceneId } from "@/lib/game/core/game-state";
 import { createDefaultRainSplashConfig } from "@/lib/game/layout-utils";
+import builderScenesSnapshot from "@/lib/game/builder-scenes.json";
+
+export type BackgroundLayerDef = { src: string };
 
 export type BuilderSceneDefinition = {
   id: string;
   label: string;
   backgroundSrc: string | null;
+  backgroundLayers?: BackgroundLayerDef[];
+  backgroundBrightness?: number;
+  backgroundContrast?: number;
+  backgroundPlaybackRate?: number;
   sprites: LayoutSpriteSnapshot[];
+  rainEnabled?: boolean;
+  starsEnabled?: boolean;
+  rainLayers?: import("../effects/rain-config").RainLayerSettings[];
+  /** 0–1. Unset means the default soft vignette. */
+  vignetteStrength?: number;
+  rainGroundDepth?: number; // px above the ground line where drops may land
+  rainGroundLine?: number; // world y of the nearest landing line
 };
+
+export const DEFAULT_VIGNETTE_STRENGTH = 0.35;
 
 export type SceneOverrideDefinition = {
   backgroundSrc?: string | null;
@@ -42,6 +58,13 @@ export function useSceneLayoutEditor(
   const hasLoadedSceneOverridesRef = useRef(false);
   const lastPersistedSceneOverridesJsonRef = useRef("{}");
   const autoPersistSceneOverridesTimeoutRef = useRef<number | null>(null);
+  const hasLoadedBuilderScenesRef = useRef(false);
+  // Version of the saved scenes this tab is editing; the server refuses saves on an older one.
+  const builderScenesVersionRef = useRef<string | undefined>(undefined);
+  const builderScenesSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const [isSaveOutdated, setIsSaveOutdated] = useState(false);
+  const lastPersistedBuilderScenesJsonRef = useRef("[]");
+  const autoPersistBuilderScenesTimeoutRef = useRef<number | null>(null);
 
   // ─── Layout sprites ───────────────────────────────────────────────────
   const [layoutSprites, setLayoutSprites] = useState<LayoutSpriteSnapshot[]>([]);
@@ -56,11 +79,18 @@ export function useSceneLayoutEditor(
   const [layoutSaveLabel, setLayoutSaveLabel] = useState("");
   const [sceneOverrideRenderVersion, setSceneOverrideRenderVersion] = useState(0);
 
+  // ─── Default scene ────────────────────────────────────────────────────
+  const [defaultSceneOptionValue, setDefaultSceneOptionValueState] = useState<string | null>(null);
+
   // ─── Builder scenes ───────────────────────────────────────────────────
   const [builderScenes, setBuilderScenes] = useState<BuilderSceneDefinition[]>([]);
   const [activeBuilderSceneId, setActiveBuilderSceneId] = useState("builder-scene-1");
   const [builderSceneRenderVersion, setBuilderSceneRenderVersion] = useState(0);
   const [newBuilderSceneName, setNewBuilderSceneName] = useState("");
+
+  // ─── Collectible Items Registry ───────────────────────────────────────
+  const [collectibleItems, setCollectibleItems] = useState<CollectibleItemDefinition[]>([]);
+  const collectibleItemsRef = useRef<CollectibleItemDefinition[]>([]);
 
   // ─── Builder assets ───────────────────────────────────────────────────
   const [builderAssetOptions, setBuilderAssetOptions] = useState<{
@@ -122,11 +152,15 @@ export function useSceneLayoutEditor(
         if (!res.ok) return;
         const data = (await res.json()) as {
           overrides?: Partial<Record<SceneId, SceneOverrideDefinition>>;
+          defaultSceneOptionValue?: string | null;
         };
         if (data.overrides) {
           lastPersistedSceneOverridesJsonRef.current = JSON.stringify(data.overrides);
           setSceneOverrides(data.overrides);
           setSceneOverrideRenderVersion((v) => v + 1);
+        }
+        if (data.defaultSceneOptionValue) {
+          setDefaultSceneOptionValueState(data.defaultSceneOptionValue);
         }
       } catch {
         // ignore
@@ -170,6 +204,44 @@ export function useSceneLayoutEditor(
     };
   }, [sceneOverrides]);
 
+  // ─── Auto-persist builder scenes ─────────────────────────────────────
+  useEffect(() => {
+    if (!hasLoadedBuilderScenesRef.current) return;
+
+    if (autoPersistBuilderScenesTimeoutRef.current !== null) {
+      window.clearTimeout(autoPersistBuilderScenesTimeoutRef.current);
+    }
+
+    const nextJson = JSON.stringify(builderScenes);
+    if (nextJson === lastPersistedBuilderScenesJsonRef.current) return;
+
+    // Always backup to localStorage so changes survive a network failure
+    try {
+      localStorage.setItem("builderScenes_backup", nextJson);
+      localStorage.setItem("builderScenes_backup_version", builderScenesVersionRef.current ?? "");
+    } catch { /* ignore */ }
+
+    autoPersistBuilderScenesTimeoutRef.current = window.setTimeout(() => {
+      setLayoutSaveState("saving");
+      void persistBuilderScenes(builderScenes)
+        .then(() => {
+          lastPersistedBuilderScenesJsonRef.current = JSON.stringify(builderScenes);
+          markLayoutSaveSuccess();
+        })
+        .catch(() => markLayoutSaveError())
+        .finally(() => {
+          autoPersistBuilderScenesTimeoutRef.current = null;
+        });
+    }, 220);
+
+    return () => {
+      if (autoPersistBuilderScenesTimeoutRef.current !== null) {
+        window.clearTimeout(autoPersistBuilderScenesTimeoutRef.current);
+        autoPersistBuilderScenesTimeoutRef.current = null;
+      }
+    };
+  }, [builderScenes]);
+
   // ─── Sync layout sprites when scene changes ───────────────────────────
   useEffect(() => {
     if (currentSceneId === "scene-builder") {
@@ -195,14 +267,64 @@ export function useSceneLayoutEditor(
       try {
         const res = await fetch("/api/builder-scenes");
         if (!res.ok) return;
-        const data = (await res.json()) as { scenes?: BuilderSceneDefinition[] };
-        const scenes = data.scenes ?? [];
+        const data = (await res.json()) as { scenes?: BuilderSceneDefinition[]; version?: string };
+        let scenes = data.scenes ?? [];
+        builderScenesVersionRef.current = data.version;
+
+        // Recover sprites: prefer whichever source has more sprites per scene.
+        // Priority: localStorage (most recent edits) > JSON snapshot (hardcoded) > Supabase
+        const snapshotScenes = builderScenesSnapshot as BuilderSceneDefinition[];
+
+        let localBackup: BuilderSceneDefinition[] = [];
+        try {
+          const backupJson = localStorage.getItem("builderScenes_backup");
+          if (backupJson) {
+            // A backup made against older saved scenes is kept aside, never merged back.
+            if (localStorage.getItem("builderScenes_backup_version") === data.version) {
+              localBackup = JSON.parse(backupJson) as BuilderSceneDefinition[];
+            } else {
+              localStorage.setItem("builderScenes_outdated", backupJson);
+            }
+          }
+        } catch { /* ignore */ }
+
+        scenes = scenes.map((scene) => {
+          const local    = localBackup.find((b) => b.id === scene.id);
+          const snapshot = snapshotScenes.find((b) => b.id === scene.id);
+          const best = [scene, local, snapshot]
+            .filter(Boolean)
+            .reduce((a, b) => ((b!.sprites.length > a!.sprites.length) ? b : a));
+          return best && best !== scene ? { ...scene, sprites: best.sprites } : scene;
+        });
+
         if (!cancelled && scenes.length > 0) {
           setBuilderScenes(scenes);
+          lastPersistedBuilderScenesJsonRef.current = JSON.stringify(scenes);
           setActiveBuilderSceneId((current) =>
             scenes.some((s) => s.id === current) ? current : scenes[0]!.id,
           );
           setBuilderSceneRenderVersion((v) => v + 1);
+        }
+      } catch { /* ignore */ } finally {
+        if (!cancelled) hasLoadedBuilderScenesRef.current = true;
+      }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, []);
+
+  // ─── Load collectible items registry ─────────────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/collectible-items");
+        if (!res.ok) return;
+        const data = (await res.json()) as { items?: CollectibleItemDefinition[] };
+        if (!cancelled) {
+          const items = data.items ?? [];
+          setCollectibleItems(items);
+          collectibleItemsRef.current = items;
         }
       } catch { /* ignore */ }
     };
@@ -239,6 +361,10 @@ export function useSceneLayoutEditor(
     }).format(new Date());
     setLayoutSaveState("saved");
     setLayoutSaveLabel(`Saved ${savedAt}`);
+    window.setTimeout(() => {
+      setLayoutSaveLabel("");
+      setLayoutSaveState("idle");
+    }, 2600);
   };
 
   const markLayoutSaveError = () => {
@@ -248,22 +374,61 @@ export function useSceneLayoutEditor(
 
   const persistSceneOverrides = async (
     overrides: Partial<Record<SceneId, SceneOverrideDefinition>>,
+    newDefaultSceneOptionValue?: string | null,
   ) => {
+    const body: { overrides: Partial<Record<SceneId, SceneOverrideDefinition>>; defaultSceneOptionValue?: string | null } = { overrides };
+    if (newDefaultSceneOptionValue !== undefined) body.defaultSceneOptionValue = newDefaultSceneOptionValue;
     const res = await fetch("/api/scene-overrides", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ overrides }),
+      body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error("Failed to persist scene overrides.");
   };
 
-  const persistBuilderScenes = async (scenes: BuilderSceneDefinition[]) => {
-    const res = await fetch("/api/builder-scenes", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scenes }),
+  const saveDefaultScene = async (optionValue: string) => {
+    const prev = defaultSceneOptionValue;
+    setDefaultSceneOptionValueState(optionValue);
+    setLayoutSaveState("saving");
+    setLayoutSaveLabel("Saving default...");
+    try {
+      await persistSceneOverrides(sceneOverridesRef.current, optionValue);
+      markLayoutSaveSuccess();
+    } catch {
+      setDefaultSceneOptionValueState(prev);
+      markLayoutSaveError();
+    }
+  };
+
+  const persistBuilderScenes = (scenes: BuilderSceneDefinition[]) => {
+    // One save at a time, so each one builds on the version the previous one returned.
+    const save = builderScenesSaveQueueRef.current.then(async () => {
+      const res = await fetch("/api/builder-scenes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenes, baseVersion: builderScenesVersionRef.current }),
+      });
+      if (res.status === 409) setIsSaveOutdated(true);
+      if (!res.ok) throw new Error("Failed to persist builder scenes.");
+      const { version } = (await res.json()) as { version?: string };
+      builderScenesVersionRef.current = version;
+      try { localStorage.setItem("builderScenes_backup_version", version ?? ""); } catch { /* ignore */ }
     });
-    if (!res.ok) throw new Error("Failed to persist builder scenes.");
+    builderScenesSaveQueueRef.current = save.catch(() => {});
+    return save;
+  };
+
+  const saveCollectibleItems = async (items: CollectibleItemDefinition[]) => {
+    setCollectibleItems(items);
+    collectibleItemsRef.current = items;
+    try {
+      const res = await fetch("/api/collectible-items", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      if (!res.ok) throw new Error("Failed to save collectible items.");
+    } catch { /* silent */ }
   };
 
   // ─── Scene override actions ───────────────────────────────────────────
@@ -510,6 +675,69 @@ export function useSceneLayoutEditor(
     setSelectedLayoutSpriteId(nextId);
   };
 
+  const addRuntimeSmokeToScene = async () => {
+    const nextId = `smoke-${Date.now()}`;
+    const nextSmoke: LayoutSpriteSnapshot = {
+      id: nextId,
+      assetId: nextId,
+      runtimeType: "smoke",
+      x: 960,
+      y: 640,
+      width: 40,
+      height: 40,
+      anchorX: 0.5,
+      anchorY: 0.5,
+      layer: "effectsLayer",
+      zIndex: 12,
+      smokeControls: { density: 1.42, drift: 0.74, rise: 1, speed: 1, scale: 1 },
+    };
+
+    if (currentSceneId === "scene-builder" && activeBuilderScene) {
+      setBuilderScenes((current) =>
+        current.map((s) =>
+          s.id === activeBuilderScene.id
+            ? { ...s, sprites: [...s.sprites, nextSmoke] }
+            : s,
+        ),
+      );
+      setBuilderSceneRenderVersion((v) => v + 1);
+    } else {
+      await addSpriteToCurrentScene(nextSmoke);
+    }
+
+    setSelectedLayoutSpriteId(nextId);
+  };
+
+  const addHotspotToScene = async () => {
+    const nextId = `hotspot-${Date.now()}`;
+    const hotspot: LayoutSpriteSnapshot = {
+      id: nextId,
+      assetId: nextId,
+      runtimeType: "hotspot",
+      x: 960,
+      y: 800,
+      width: 150,
+      height: 300,
+      anchorX: 0.5,
+      anchorY: 1,
+      layer: "environmentLayer",
+      zIndex: 20,
+    };
+
+    if (currentSceneId === "scene-builder" && activeBuilderScene) {
+      setBuilderScenes((current) =>
+        current.map((s) =>
+          s.id === activeBuilderScene.id ? { ...s, sprites: [...s.sprites, hotspot] } : s,
+        ),
+      );
+      setBuilderSceneRenderVersion((v) => v + 1);
+    } else {
+      await addSpriteToCurrentScene(hotspot);
+    }
+
+    setSelectedLayoutSpriteId(nextId);
+  };
+
   const addSpriteToCurrentScene = async (sprite: LayoutSpriteSnapshot) => {
     const existingSprites =
       sceneOverridesRef.current[currentSceneId as SceneId]?.sprites ?? effectiveLayoutSprites;
@@ -623,6 +851,7 @@ export function useSceneLayoutEditor(
     layoutSaveState,
     layoutSaveLabel,
     builderScenes,
+    isSaveOutdated,
     setBuilderScenes,
     activeBuilderSceneId,
     setActiveBuilderSceneId,
@@ -650,6 +879,10 @@ export function useSceneLayoutEditor(
     // Callbacks
     onLayoutStateChange,
 
+    // Default scene
+    defaultSceneOptionValue,
+    saveDefaultScene,
+
     // Actions
     saveCurrentSceneLayout,
     resetCurrentSceneLayout,
@@ -661,9 +894,16 @@ export function useSceneLayoutEditor(
     saveActiveBuilderScene,
     addBuilderItemToScene,
     addRuntimeLightToScene,
+    addRuntimeSmokeToScene,
+    addHotspotToScene,
     handleBuilderAssetUpload,
     markLayoutSaveSuccess,
     markLayoutSaveError,
+
+    // Collectible Items Registry
+    collectibleItems,
+    collectibleItemsRef,
+    saveCollectibleItems,
   };
 }
 
@@ -693,6 +933,226 @@ function buildAnimatedPresetSprite(
     return {
       id: nextId, assetId: "windTurbine", runtimeType: "wind-turbine",
       x: 960, y: 980, width: 306, height: 249,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "statue") {
+    return {
+      id: nextId, assetId: "statue", runtimeType: "statue",
+      x: 960, y: 1000, width: 260, height: 299,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "working-desk") {
+    return {
+      id: nextId, assetId: "workingDesk", runtimeType: "working-desk",
+      x: 960, y: 1000, width: 300, height: 300,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "vinyl-turning") {
+    return {
+      id: nextId, assetId: "vinylTurning", runtimeType: "vinyl-turning",
+      x: 960, y: 1000, width: 200, height: 141,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "two-character-fight") {
+    return {
+      id: nextId, assetId: "twoCharacterFight", runtimeType: "two-character-fight",
+      x: 960, y: 1071, width: 200, height: 309,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "small-breath-and-bre") {
+    return {
+      id: nextId, assetId: "smallBreathAndBre", runtimeType: "small-breath-and-bre",
+      x: 960, y: 1071, width: 261, height: 204,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "character-slightly-t") {
+    return {
+      id: nextId, assetId: "characterSlightlyT", runtimeType: "character-slightly-t",
+      x: 960, y: 1071, width: 404, height: 174,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "animate-only-subtle") {
+    return {
+      id: nextId, assetId: "animateOnlySubtle", runtimeType: "animate-only-subtle",
+      x: 960, y: 1071, width: 404, height: 174,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "the-hands-emerge-fro") {
+    return {
+      id: nextId, assetId: "theHandsEmergeFro", runtimeType: "the-hands-emerge-fro",
+      x: 960, y: 1071, width: 218, height: 192,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "typing-gently") {
+    return {
+      id: nextId, assetId: "typingGently", runtimeType: "typing-gently",
+      x: 960, y: 1071, width: 506, height: 326,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "main-character-v2") {
+    return {
+      id: nextId, assetId: "characterV2", runtimeType: "character",
+      x: 960, y: 1071, width: 136, height: 354,
+      anchorX: 0.5, anchorY: 1,
+      layer: "actorLayer", zIndex: 2,
+    };
+  }
+  if (preset === "copper-idle") {
+    return {
+      id: nextId, assetId: "copper-idle-000", runtimeType: "copper-idle",
+      // Sized for the shopkeeper spot behind the counter in the Copper interior.
+      x: 960, y: 1000, width: 360, height: 554,
+      anchorX: 0.5, anchorY: 0.97,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "moss-idle") {
+    return {
+      id: nextId, assetId: "moss-idle-000", runtimeType: "moss-idle",
+      x: 960, y: 1000, width: 223, height: 347,
+      anchorX: 0.5, anchorY: 0.97,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "moss-walk") {
+    return {
+      id: nextId, assetId: "moss-walk-000", runtimeType: "moss-walk",
+      x: 960, y: 1000, width: 265, height: 349,
+      anchorX: 0.5, anchorY: 0.95,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "moss-pickup") {
+    return {
+      id: nextId, assetId: "moss-pickup-000", runtimeType: "moss-pickup",
+      x: 960, y: 1000, width: 340, height: 351,
+      anchorX: 0.41, anchorY: 0.95,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "moss-lantern-walk") {
+    return {
+      id: nextId, assetId: "moss-lantern-walk-000", runtimeType: "moss-lantern-walk",
+      x: 960, y: 1000, width: 276, height: 349,
+      anchorX: 0.49, anchorY: 0.95,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "mechanical-frog-tamer") {
+    return {
+      id: nextId, assetId: "mechanical-frog-tamer-000", runtimeType: "mechanical-frog-tamer",
+      x: 960, y: 1000, width: 181, height: 298,
+      anchorX: 0.5, anchorY: 0.945,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "mecha-frog-wave") {
+    return {
+      id: nextId, assetId: "mecha-frog-wave-000", runtimeType: "mecha-frog-wave",
+      x: 960, y: 1000, width: 195, height: 137,
+      anchorX: 0.5, anchorY: 0.99,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "mecha-frog-look-up") {
+    return {
+      id: nextId, assetId: "mecha-frog-look-up-000", runtimeType: "mecha-frog-look-up",
+      x: 960, y: 1000, width: 136, height: 183,
+      anchorX: 0.5, anchorY: 0.99,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "vesper-idle") {
+    return {
+      id: nextId, assetId: "vesper-idle-000", runtimeType: "vesper-idle",
+      x: 960, y: 1000, width: 224, height: 390,
+      anchorX: 0.38, anchorY: 0.975,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "creation-machine") {
+    return {
+      id: nextId, assetId: "creation-machine-000", runtimeType: "creation-machine",
+      x: 960, y: 1000, width: 316, height: 630,
+      anchorX: 0.5, anchorY: 0.997,
+      layer: "environmentLayer", zIndex: 3,
+    };
+  }
+  if (preset === "willow-tree") {
+    return {
+      id: nextId, assetId: "willow-tree-000", runtimeType: "willow-tree",
+      x: 960, y: 1000, width: 400, height: 369,
+      anchorX: 0.48, anchorY: 0.99,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "raven") {
+    return {
+      id: nextId, assetId: "raven-000", runtimeType: "raven",
+      // Wide enough for the spread wings; the resting bird takes the middle.
+      x: 960, y: 1000, width: 222, height: 94,
+      anchorX: 0.5, anchorY: 0.913,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "mecha-frog-crouch") {
+    return {
+      id: nextId, assetId: "mecha-frog-crouch-000", runtimeType: "mecha-frog-crouch",
+      x: 960, y: 1000, width: 199, height: 137,
+      anchorX: 0.5, anchorY: 0.98,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "frog-idle") {
+    return {
+      id: nextId, assetId: "frog-idle-000", runtimeType: "frog-idle",
+      // Sized so the frog matches the one in the frog-jump preset.
+      x: 960, y: 1000, width: 96, height: 75,
+      anchorX: 0.5, anchorY: 0.97,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "frog-jump") {
+    return {
+      id: nextId, assetId: "frog-jump-000", runtimeType: "frog-jump",
+      x: 960, y: 1000, width: 160, height: 150,
+      // The frames have empty space below the frog; this anchor sits on its feet.
+      anchorX: 0.49, anchorY: 0.73,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "webflow-typing") {
+    return {
+      id: nextId, assetId: "webflowTyping", runtimeType: "webflow-typing",
+      x: 960, y: 1071, width: 516, height: 327,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "dont-change-the-ima") {
+    return {
+      id: nextId, assetId: "dontChangeTheIma", runtimeType: "dont-change-the-ima",
+      x: 960, y: 1071, width: 206, height: 295,
       anchorX: 0.5, anchorY: 1,
       layer: "environmentLayer", zIndex: 2,
     };

@@ -1,0 +1,71 @@
+{
+  "id": "copper-lanterns",
+  "characters": {
+    "left": {
+      "name": "MKY",
+      "avatars": {
+        "neutral": "/assets/dialogue/mky-neutral.webp",
+        "happy": "/assets/dialogue/mky-happy.webp",
+        "concerned": "/assets/dialogue/mky-concerned.webp"
+      }
+    },
+    "right": {
+      "name": "Copper",
+      "avatars": {
+        "neutral": "/assets/dialogue/copper-neutral.webp",
+        "skeptical": "/assets/dialogue/copper-skeptical.webp",
+        "amused": "/assets/dialogue/copper-amused.webp"
+      }
+    }
+  },
+  "start": "n1",
+  "nodes": {
+    "n1": {
+      "speaker": "right",
+      "mood": "neutral",
+      "text": "Welcome to Copper & Co. Looking for something?",
+      "next": "n2"
+    },
+    "n2": {
+      "speaker": "left",
+      "mood": "concerned",
+      "text": "Your customers cannot reach the goods.",
+      "next": "n3"
+    },
+    "n3": {
+      "speaker": "right",
+      "mood": "skeptical",
+      "text": "Will you help me clear the path to the lanterns?",
+      "choices": [
+        {
+          "label": "Yes, I will.",
+          "next": "yes1"
+        },
+        {
+          "label": "No, not yet.",
+          "next": "no1"
+        }
+      ]
+    },
+    "yes1": {
+      "speaker": "left",
+      "mood": "happy",
+      "text": "Of course. Leave it to me.",
+      "next": "yes2"
+    },
+    "yes2": {
+      "speaker": "right",
+      "mood": "amused",
+      "text": "Splendid. You may need this.",
+      "giveItem": "Golden Key",
+      "next": null
+    },
+    "no1": {
+      "speaker": "right",
+      "mood": "skeptical",
+      "text": "Hm. The lanterns will wait. I might not.",
+      "next": null,
+      "complete": false
+    }
+  }
+}

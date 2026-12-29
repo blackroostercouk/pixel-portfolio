@@ -1,5 +1,6 @@
 "use client";
 
+import { DigitLock, isDigitLockAnswer } from "@/components/game-ui/digit-lock";
 import type { SceneInfoModalStageConfig, SceneInfoModalStageId } from "@/lib/game/types";
 import type { ActiveLayoutInfoModal } from "@/lib/game/hooks/use-info-modal";
 
@@ -11,6 +12,8 @@ type Props = {
   activeLayoutInfoPortraitSrc: string;
   activeLayoutInfoHasAlternateImage: boolean;
   activeLayoutInfoHasFinalStage: boolean;
+  activeLayoutInfoHasCollectible: boolean;
+  activeLayoutInfoIsCollected: boolean;
   activeLayoutInfoModalFlipped: boolean;
   activeLayoutInfoInputValue: string;
   onClose: () => void;
@@ -26,6 +29,8 @@ export function LayoutInfoModal({
   activeLayoutInfoPortraitSrc,
   activeLayoutInfoHasAlternateImage,
   activeLayoutInfoHasFinalStage,
+  activeLayoutInfoHasCollectible,
+  activeLayoutInfoIsCollected,
   activeLayoutInfoModalFlipped,
   activeLayoutInfoInputValue,
   onClose,
@@ -92,13 +97,17 @@ export function LayoutInfoModal({
 
             {activeLayoutInfoStage.inputEnabled ? (
               <div className="layout-runtime-input info-window-modal__input">
-                <input
-                  className="layout-runtime-input__field"
-                  type="text"
-                  value={activeLayoutInfoInputValue}
-                  onChange={(e) => onInputChange(e.target.value)}
-                  placeholder={activeLayoutInfoStage.inputPlaceholder ?? "Type your answer..."}
-                />
+                {isDigitLockAnswer(activeLayoutInfoStage.correctAnswer) ? (
+                  <DigitLock value={activeLayoutInfoInputValue} onChange={onInputChange} />
+                ) : (
+                  <input
+                    className="layout-runtime-input__field"
+                    type="text"
+                    value={activeLayoutInfoInputValue}
+                    onChange={(e) => onInputChange(e.target.value)}
+                    placeholder={activeLayoutInfoStage.inputPlaceholder ?? "Type your answer..."}
+                  />
+                )}
                 <button
                   type="button"
                   className="layout-runtime-input__submit font-pixel"
@@ -135,23 +144,29 @@ export function LayoutInfoModal({
           <button
             type="button"
             className={`item-info-modal__preview${
-              activeLayoutInfoHasAlternateImage || activeLayoutInfoHasFinalStage
+              activeLayoutInfoHasAlternateImage || activeLayoutInfoHasFinalStage || (activeLayoutInfoHasCollectible && !activeLayoutInfoIsCollected)
                 ? " is-interactive"
                 : ""
-            }`}
+            }${activeLayoutInfoHasCollectible && !activeLayoutInfoIsCollected ? " has-collectible" : ""}`}
             onClick={onPreviewClick}
             aria-label={
               activeLayoutInfoHasAlternateImage
                 ? "Toggle alternate preview"
                 : activeLayoutInfoHasFinalStage
                   ? "Reveal final preview"
-                  : "Object preview"
+                  : activeLayoutInfoHasCollectible && !activeLayoutInfoIsCollected
+                    ? "Collect item"
+                    : "Object preview"
             }
           >
             {activeLayoutInfoStage.imageSrc ? (
               <img
                 className={`item-info-modal__preview-image${
-                  activeLayoutInfoModalFlipped ? " is-hidden" : " is-visible"
+                  activeLayoutInfoIsCollected && activeLayoutInfoStage.collectibleFinishImageSrc
+                    ? " is-hidden"
+                    : activeLayoutInfoModalFlipped
+                      ? " is-hidden"
+                      : " is-visible"
                 }`}
                 src={activeLayoutInfoStage.imageSrc}
                 alt={activeLayoutInfoStage.title ?? "Object preview"}
@@ -167,6 +182,27 @@ export function LayoutInfoModal({
                 alt={`${activeLayoutInfoStage.title ?? "Object"} alternate view`}
               />
             ) : null}
+
+            {activeLayoutInfoStage.collectibleFinishImageSrc ? (
+              <img
+                className={`item-info-modal__preview-image${activeLayoutInfoIsCollected ? " is-visible" : " is-hidden"}`}
+                src={activeLayoutInfoStage.collectibleFinishImageSrc}
+                alt={activeLayoutInfoStage.title ?? "Collected"}
+              />
+            ) : null}
+
+            {activeLayoutInfoHasCollectible && !activeLayoutInfoIsCollected && activeLayoutInfoStage.collectibleSrc ? (
+              <div className="item-info-modal__collectible-hint">
+                <img
+                  className="item-info-modal__collectible-icon"
+                  src={activeLayoutInfoStage.collectibleSrc}
+                  alt="Collectible item"
+                />
+                <span className="item-info-modal__collectible-label font-pixel">
+                  {activeLayoutInfoStage.collectibleLabel ?? "Collect"}
+                </span>
+              </div>
+            ) : null}
           </button>
 
           <div className="item-info-modal__content">
@@ -180,13 +216,17 @@ export function LayoutInfoModal({
 
             {activeLayoutInfoStage.inputEnabled ? (
               <div className="layout-runtime-input">
-                <input
-                  className="layout-runtime-input__field"
-                  type="text"
-                  value={activeLayoutInfoInputValue}
-                  onChange={(e) => onInputChange(e.target.value)}
-                  placeholder={activeLayoutInfoStage.inputPlaceholder ?? "Type your answer..."}
-                />
+                {isDigitLockAnswer(activeLayoutInfoStage.correctAnswer) ? (
+                  <DigitLock value={activeLayoutInfoInputValue} onChange={onInputChange} />
+                ) : (
+                  <input
+                    className="layout-runtime-input__field"
+                    type="text"
+                    value={activeLayoutInfoInputValue}
+                    onChange={(e) => onInputChange(e.target.value)}
+                    placeholder={activeLayoutInfoStage.inputPlaceholder ?? "Type your answer..."}
+                  />
+                )}
                 <button
                   type="button"
                   className="layout-runtime-input__submit font-pixel"

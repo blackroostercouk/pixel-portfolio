@@ -9,11 +9,15 @@ import type { RainCollisionZone, RainLayerConfig, RainLayerPatch, RainSceneConfi
 import { rainSceneOneConfig } from "./rain-scene-configs";
 
 type RainDropRuntime = {
+  layerIndex: number;
   sprite: Sprite;
   baseAlpha: number;
   speedX: number;
   speedY: number;
   length: number;
+  /** Where on the ground this drop lands: 0 furthest from the viewer, 1 nearest. */
+  nearness: number;
+  landingY: number;
 };
 
 type SplashRuntime = {
@@ -22,12 +26,17 @@ type SplashRuntime = {
   elapsedMs: number;
   durationMs: number;
   maxWidth: number;
+  /** Smaller and fainter the further away it lands. */
+  scale: number;
   layer: "scene" | "overlay";
 };
 
 type UpdatableEffect = {
   update: (deltaMs: number) => void;
 };
+
+// Each layer lands in its own, overlapping part of the ground band (far, mid, near).
+const LANDING_BANDS = [[0, 0.45], [0.3, 0.75], [0.6, 1]] as const;
 
 function randomInRange(min: number, max: number) {
   return min + Math.random() * (max - min);
@@ -72,6 +81,8 @@ export class RainSystem implements UpdatableEffect {
   private readonly layerFilters: (BlurFilter | null)[];
   private dynamicCollisionZones: RainCollisionZone[] = [];
   private enabled = true;
+  private groundDepth = 0;
+  private groundLine: number | null = null;
 
   constructor(private readonly config: RainSceneConfig = rainSceneOneConfig) {
     this.container.label = "rain-system";
@@ -80,12 +91,13 @@ export class RainSystem implements UpdatableEffect {
     this.overlayContainer.label = "rain-overlay";
     this.overlayContainer.zIndex = 90;
     this.overlayContainer.sortableChildren = true;
+    this.overlayContainer.eventMode = "none"; // rain in front must not swallow clicks
 
     this.farLayer.zIndex = 1;
     this.midLayer.zIndex = 2;
     this.nearLayer.zIndex = 3;
     this.splashLayer.zIndex = 4;
-    this.overlaySplashLayer.zIndex = 1;
+    this.overlaySplashLayer.zIndex = 4; // above any rain layer moved to the front
 
     this.container.addChild(this.farLayer);
     this.container.addChild(this.midLayer);
@@ -113,6 +125,11 @@ export class RainSystem implements UpdatableEffect {
 
     Object.assign(layerConfig, patch);
 
+    // Far/mid/near keep their order in either container.
+    if (patch.front !== undefined) {
+      (patch.front ? this.overlayContainer : this.container).addChild(container);
+    }
+
     if (patch.blur !== undefined) {
       if (patch.blur > 0) {
         let filter = this.layerFilters[layerIndex];
@@ -129,13 +146,10 @@ export class RainSystem implements UpdatableEffect {
       }
     }
 
-    const layerDrops = this.drops.filter(
-      (d) => Math.abs(d.sprite.width - (layerConfig.width ?? 1)) < 0.5 ||
-        this.layerContainers[layerIndex]?.children.includes(d.sprite),
-    );
+    const layerDrops = this.drops.filter((d) => d.layerIndex === layerIndex);
 
     for (const drop of layerDrops) {
-      this.resetDrop(drop, drop.sprite.x, drop.sprite.y, layerConfig);
+      this.resetDrop(drop, drop.sprite.x, drop.sprite.y);
     }
   }
 
@@ -190,10 +204,19 @@ export class RainSystem implements UpdatableEffect {
       }
 
       if (
-        drop.sprite.y >= this.config.groundY ||
+        drop.sprite.y >= drop.landingY ||
         drop.sprite.x <= -this.config.despawnPaddingX
       ) {
-        this.spawnSplash(drop.sprite.x, this.config.groundY - 3, "scene");
+        this.spawnSplash(
+          drop.sprite.x,
+          drop.landingY - 3,
+          // With depth on, splashes land on the painted floor, so they go over the scene art.
+          this.groundDepth > 0 || this.layerContainers[drop.layerIndex]!.parent === this.overlayContainer
+            ? "overlay"
+            : "scene",
+          undefined,
+          this.groundDepth > 0 ? 0.4 + 0.6 * drop.nearness : 1,
+        );
         this.resetDrop(drop, undefined, this.config.spawnTop - randomInRange(0, 320));
       }
     }
@@ -208,8 +231,8 @@ export class RainSystem implements UpdatableEffect {
       const width = splash.maxWidth * (0.35 + progress * 0.95);
 
       splash.sprite.width = width;
-      splash.sprite.height = Math.max(1, 5 - progress * 2.6);
-      splash.sprite.alpha = 0.28 * (1 - progress);
+      splash.sprite.height = Math.max(1, (5 - progress * 2.6) * splash.scale);
+      splash.sprite.alpha = 0.28 * (1 - progress) * splash.scale;
 
       if (progress >= 1) {
         splash.active = false;
@@ -246,6 +269,24 @@ export class RainSystem implements UpdatableEffect {
     }
   }
 
+  /**
+   * `line` is the nearest y drops land on (the scene default when omitted), `depth` how far
+   * above it they may land. Depth 0 keeps them on one line.
+   */
+  setGround(depth: number, line?: number) {
+    this.groundLine = line ?? null;
+    this.groundDepth = Math.max(depth, 0);
+    for (const drop of this.drops) {
+      this.placeLanding(drop);
+    }
+  }
+
+  private placeLanding(drop: RainDropRuntime) {
+    const [from, to] = LANDING_BANDS[drop.layerIndex] ?? LANDING_BANDS[1];
+    drop.nearness = randomInRange(from, to);
+    drop.landingY = (this.groundLine ?? this.config.groundY) - this.groundDepth * (1 - drop.nearness);
+  }
+
   setDynamicCollisionZones(zones: readonly RainCollisionZone[]) {
     this.dynamicCollisionZones = [...zones];
   }
@@ -257,18 +298,20 @@ export class RainSystem implements UpdatableEffect {
       for (let index = 0; index < layerConfig.count; index += 1) {
         const sprite = createRainDrop(layerConfig);
         const drop: RainDropRuntime = {
+          layerIndex,
           sprite,
           baseAlpha: layerConfig.minAlpha,
           speedX: layerConfig.minSpeedX,
           speedY: layerConfig.minSpeedY,
           length: layerConfig.minLength,
+          nearness: 1,
+          landingY: this.config.groundY,
         };
 
         this.resetDrop(
           drop,
           randomInRange(-this.config.despawnPaddingX, VIRTUAL_WIDTH + this.config.despawnPaddingX),
           randomInRange(this.config.spawnTop, this.config.groundY),
-          layerConfig,
         );
         parent.addChild(sprite);
         this.drops.push(drop);
@@ -286,6 +329,7 @@ export class RainSystem implements UpdatableEffect {
           elapsedMs: 0,
           durationMs: this.config.splashMinDurationMs,
           maxWidth: 16,
+          scale: 1,
           layer,
         };
 
@@ -307,28 +351,22 @@ export class RainSystem implements UpdatableEffect {
       VIRTUAL_WIDTH + this.config.despawnPaddingX,
     ),
     y = randomInRange(this.config.spawnTop, this.config.spawnTop - 320),
-    layerConfig?: RainLayerConfig,
   ) {
-    const config = layerConfig ?? this.resolveLayerConfig(drop.sprite.width);
+    // The layer's live settings, which the Rain Depth sliders change.
+    const config = this.layerConfigs[drop.layerIndex]!;
     const length = randomInRange(config.minLength, config.maxLength);
 
     drop.baseAlpha = randomInRange(config.minAlpha, config.maxAlpha);
     drop.speedX = randomInRange(config.minSpeedX, config.maxSpeedX);
     drop.speedY = randomInRange(config.minSpeedY, config.maxSpeedY);
     drop.length = length;
+    this.placeLanding(drop);
 
     drop.sprite.position.set(x, y);
     drop.sprite.width = config.width;
     drop.sprite.height = length;
     drop.sprite.rotation = -0.16;
     drop.sprite.alpha = drop.baseAlpha;
-  }
-
-  private resolveLayerConfig(width: number) {
-    return (
-      this.config.layers.find((layer) => Math.abs(layer.width - width) < 0.01) ??
-      this.config.layers[1]
-    );
   }
 
   private findCollisionZone(
@@ -359,6 +397,7 @@ export class RainSystem implements UpdatableEffect {
     y: number,
     layer: "scene" | "overlay",
     zone?: RainCollisionZone,
+    scale = 1,
   ) {
     const splash = this.splashes.find((entry) => !entry.active && entry.layer === layer);
 
@@ -375,11 +414,12 @@ export class RainSystem implements UpdatableEffect {
     splash.maxWidth = randomInRange(
       zone?.minWidth ?? 10,
       zone?.maxWidth ?? 22,
-    );
+    ) * scale;
+    splash.scale = scale;
     splash.sprite.position.set(x, y);
     splash.sprite.width = splash.maxWidth * 0.35;
-    splash.sprite.height = 4;
-    splash.sprite.alpha = 0.24;
+    splash.sprite.height = 4 * scale;
+    splash.sprite.alpha = 0.24 * scale;
     splash.sprite.visible = true;
   }
 }

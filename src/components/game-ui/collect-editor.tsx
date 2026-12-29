@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
-import type { SceneSpriteInteractionConfig, LayoutSpriteSnapshot } from "@/lib/game/types";
+import { ImagePicker, ItemPicker } from "@/components/game-ui/image-picker";
+import type { SceneSpriteInteractionConfig, LayoutSpriteSnapshot, CollectibleItemDefinition } from "@/lib/game/types";
 import type { RefObject } from "react";
 import type { PixelSceneController } from "@/lib/game/pixel-scene-controller";
 
@@ -15,6 +16,7 @@ type Props = {
   allLayoutSprites: LayoutSpriteSnapshot[];
   layoutInfoImageOptions: string[];
   isUploadingCollectIcon: boolean;
+  collectibleItems: CollectibleItemDefinition[];
   controllerRef: RefObject<PixelSceneController | null>;
   onClose: () => void;
   onCollectIconUpload: (event: ChangeEvent<HTMLInputElement>) => void;
@@ -27,6 +29,7 @@ export function CollectEditor({
   allLayoutSprites,
   layoutInfoImageOptions,
   isUploadingCollectIcon,
+  collectibleItems,
   controllerRef,
   onClose,
   onCollectIconUpload,
@@ -36,6 +39,11 @@ export function CollectEditor({
   if (!isOpen || !interaction?.clickable || !interaction?.collectible) return null;
 
   const targetOptions = allLayoutSprites.filter((s) => s.id !== selectedSpriteId);
+  const getSpriteName = (id: string) =>
+    targetOptions.find((s) => s.id === id)?.interaction?.infoTitle ?? id;
+  const getSpriteThumbnail = (id: string) => controllerRef.current?.getLayoutSpriteThumbnail(id);
+  const updateInteraction = (patch: Partial<SceneSpriteInteractionConfig>) =>
+    controllerRef.current?.updateSelectedLayoutSpriteInteraction(patch);
 
   return (
     <div className="layout-info-editor-backdrop" onClick={onClose}>
@@ -128,28 +136,177 @@ export function CollectEditor({
           ) : (
             <>
               <p className="layout-panel__hint">
-                Select the object this item can be used on. When the item is selected and the player clicks that object, the object&apos;s normal interaction triggers.
+                Bu item seçiliyken hangi objeye tıklanınca aksiyon tetiklensin?
               </p>
 
-              <label className="layout-panel__field">
-                <span className="layout-panel__label">Target Object</span>
-                <select
-                  className="layout-panel__input"
-                  value={interaction?.collectTargetObjectId ?? NONE_VALUE}
-                  onChange={(e) =>
-                    controllerRef.current?.updateSelectedLayoutSpriteInteraction({
-                      collectTargetObjectId: e.target.value === NONE_VALUE ? undefined : e.target.value,
-                    })
-                  }
-                >
-                  <option value={NONE_VALUE}>None</option>
-                  {targetOptions.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.interaction?.infoTitle ?? s.id}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <ImagePicker
+                key={`target-${selectedSpriteId}`}
+                label="Target Object"
+                value={interaction?.collectTargetObjectId}
+                options={targetOptions.map((s) => s.id)}
+                emptyLabel="None"
+                getPreview={getSpriteThumbnail}
+                getName={getSpriteName}
+                onChange={(id) => updateInteraction({ collectTargetObjectId: id })}
+              />
+
+              {interaction?.collectTargetObjectId ? (
+                <>
+                  <label className="layout-panel__field">
+                    <span className="layout-panel__label">Action</span>
+                    <select
+                      className="layout-panel__input"
+                      value={interaction?.collectTargetAction ?? "openModal"}
+                      onChange={(e) =>
+                        controllerRef.current?.updateSelectedLayoutSpriteInteraction({
+                          collectTargetAction: e.target.value as "openModal" | "giveCollectible",
+                        })
+                      }
+                    >
+                      <option value="openModal">Open modal on target</option>
+                      <option value="giveCollectible">Give a new item</option>
+                    </select>
+                  </label>
+
+                  <label className="layout-panel__field">
+                    <input
+                      type="checkbox"
+                      checked={interaction?.collectConsumeOnUse ?? false}
+                      onChange={(e) =>
+                        controllerRef.current?.updateSelectedLayoutSpriteInteraction({
+                          collectConsumeOnUse: e.target.checked || undefined,
+                        })
+                      }
+                    />
+                    <span className="layout-panel__label">Remove from inventory after use</span>
+                  </label>
+
+                  {(interaction?.collectTargetAction ?? "openModal") === "giveCollectible" ? (
+                    <>
+                      {collectibleItems.length > 0 ? (
+                        <ItemPicker
+                          key={`reward-item-${selectedSpriteId}`}
+                          label="Reward from Registry"
+                          value={interaction?.rewardCollectibleItemId}
+                          items={collectibleItems}
+                          emptyLabel="Manual (below)"
+                          onChange={(id) => updateInteraction({ rewardCollectibleItemId: id })}
+                        />
+                      ) : null}
+
+                      <ImagePicker
+                        key={`reward-image-${selectedSpriteId}`}
+                        label="Reward Image"
+                        value={interaction?.collectTargetCollectibleSrc}
+                        options={layoutInfoImageOptions}
+                        emptyLabel="Select image..."
+                        onChange={(src) => updateInteraction({ collectTargetCollectibleSrc: src })}
+                      />
+
+                      <label className="layout-panel__field">
+                        <span className="layout-panel__label">Reward Label</span>
+                        <input
+                          className="layout-panel__input"
+                          type="text"
+                          value={interaction?.collectTargetCollectibleLabel ?? ""}
+                          placeholder="e.g. Golden Key"
+                          onChange={(e) =>
+                            controllerRef.current?.updateSelectedLayoutSpriteInteraction({
+                              collectTargetCollectibleLabel: e.target.value || undefined,
+                            })
+                          }
+                        />
+                      </label>
+
+                      <p className="layout-panel__hint" style={{ marginTop: 8 }}>
+                        Bu reward item başka bir objeyle de kullanılabilir:
+                      </p>
+
+                      <ImagePicker
+                        key={`reward-target-${selectedSpriteId}`}
+                        label="Reward → Target Object"
+                        value={interaction?.rewardTargetObjectId}
+                        options={targetOptions.map((s) => s.id)}
+                        emptyLabel="None"
+                        getPreview={getSpriteThumbnail}
+                        getName={getSpriteName}
+                        onChange={(id) => updateInteraction({ rewardTargetObjectId: id })}
+                      />
+
+                      {interaction?.rewardTargetObjectId ? (
+                        <>
+                          <label className="layout-panel__field">
+                            <span className="layout-panel__label">Reward → Action</span>
+                            <select
+                              className="layout-panel__input"
+                              value={interaction?.rewardTargetAction ?? "openModal"}
+                              onChange={(e) =>
+                                controllerRef.current?.updateSelectedLayoutSpriteInteraction({
+                                  rewardTargetAction: e.target.value as "openModal" | "giveCollectible",
+                                })
+                              }
+                            >
+                              <option value="openModal">Open modal on target</option>
+                              <option value="giveCollectible">Give another item</option>
+                            </select>
+                          </label>
+
+                          <label className="layout-panel__field">
+                            <input
+                              type="checkbox"
+                              checked={interaction?.rewardConsumeOnUse ?? false}
+                              onChange={(e) =>
+                                controllerRef.current?.updateSelectedLayoutSpriteInteraction({
+                                  rewardConsumeOnUse: e.target.checked || undefined,
+                                })
+                              }
+                            />
+                            <span className="layout-panel__label">Remove from inventory after use</span>
+                          </label>
+
+                          {(interaction?.rewardTargetAction ?? "openModal") === "giveCollectible" ? (
+                            <>
+                              <label className="layout-panel__field">
+                                <span className="layout-panel__label">Reward → Give Image</span>
+                                <select
+                                  className="layout-panel__input"
+                                  value={interaction?.rewardTargetCollectibleSrc ?? NONE_VALUE}
+                                  onChange={(e) =>
+                                    controllerRef.current?.updateSelectedLayoutSpriteInteraction({
+                                      rewardTargetCollectibleSrc: e.target.value === NONE_VALUE ? undefined : e.target.value,
+                                    })
+                                  }
+                                >
+                                  <option value={NONE_VALUE}>Select image...</option>
+                                  {layoutInfoImageOptions.map((src) => (
+                                    <option key={src} value={src}>
+                                      {src.split("/").pop()}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="layout-panel__field">
+                                <span className="layout-panel__label">Reward → Give Label</span>
+                                <input
+                                  className="layout-panel__input"
+                                  type="text"
+                                  value={interaction?.rewardTargetCollectibleLabel ?? ""}
+                                  placeholder="e.g. Silver Badge"
+                                  onChange={(e) =>
+                                    controllerRef.current?.updateSelectedLayoutSpriteInteraction({
+                                      rewardTargetCollectibleLabel: e.target.value || undefined,
+                                    })
+                                  }
+                                />
+                              </label>
+                            </>
+                          ) : null}
+                        </>
+                      ) : null}
+                    </>
+                  ) : null}
+                </>
+              ) : null}
             </>
           )}
         </div>
