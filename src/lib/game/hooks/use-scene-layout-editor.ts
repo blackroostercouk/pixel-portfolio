@@ -29,6 +29,8 @@ export type BuilderSceneDefinition = {
   rainLayers?: import("../effects/rain-config").RainLayerSettings[];
   /** 0–1. Unset means the default soft vignette. */
   vignetteStrength?: number;
+  /** 0–1. Film grain over the scene; unset means none. */
+  grainStrength?: number;
   rainGroundDepth?: number; // px above the ground line where drops may land
   rainGroundLine?: number; // world y of the nearest landing line
 };
@@ -1087,6 +1089,78 @@ function buildAnimatedPresetSprite(
       id: nextId, assetId: "vesper-idle-000", runtimeType: "vesper-idle",
       x: 960, y: 1000, width: 224, height: 390,
       anchorX: 0.38, anchorY: 0.975,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "master-cocoon-update") {
+    return {
+      id: nextId, assetId: "master-cocoon-update-000", runtimeType: "master-cocoon-update",
+      x: 960, y: 800, width: 981, height: 731,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 0,
+    };
+  }
+  if (preset === "master-cocoon") {
+    return {
+      id: nextId, assetId: "master-cocoon-000", runtimeType: "master-cocoon",
+      x: 960, y: 800, width: 981, height: 720,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 0,
+    };
+  }
+  if (preset === "master-idle") {
+    return {
+      id: nextId, assetId: "master-idle-000", runtimeType: "master-idle",
+      x: 960, y: 1000, width: 900, height: 640,
+      anchorX: 0.5, anchorY: 0.984,
+      layer: "environmentLayer", zIndex: 3,
+    };
+  }
+  if (preset === "float-1") {
+    return {
+      id: nextId, assetId: "float-1-000", runtimeType: "float-1",
+      x: 960, y: 800, width: 82, height: 308,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 1,
+    };
+  }
+  if (preset === "float-2") {
+    return {
+      id: nextId, assetId: "float-2-000", runtimeType: "float-2",
+      x: 960, y: 800, width: 106, height: 308,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 1,
+    };
+  }
+  if (preset === "tubes") {
+    return {
+      id: nextId, assetId: "tubes-000", runtimeType: "tubes",
+      x: 960, y: 900, width: 401, height: 800,
+      anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 1,
+    };
+  }
+  if (preset === "vesper-update") {
+    return {
+      id: nextId, assetId: "vesper-update-000", runtimeType: "vesper-update",
+      x: 960, y: 1000, width: 233, height: 390,
+      anchorX: 0.42, anchorY: 0.988,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "patrik-idle") {
+    return {
+      id: nextId, assetId: "patrik-idle-000", runtimeType: "patrik-idle",
+      x: 960, y: 1000, width: 283, height: 310,
+      anchorX: 0.5, anchorY: 0.975,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "varn-idle") {
+    return {
+      id: nextId, assetId: "varn-idle-000", runtimeType: "varn-idle",
+      x: 960, y: 1000, width: 236, height: 380,
+      anchorX: 0.5, anchorY: 0.99,
       layer: "environmentLayer", zIndex: 2,
     };
   }

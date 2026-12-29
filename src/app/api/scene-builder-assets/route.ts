@@ -37,6 +37,15 @@ const BUILT_IN_ITEM_EXCLUDED_ALIASES = new Set([
   "willowTreeSheet",
   "creationMachineSheet",
   "vesperIdleSheet",
+  "varnIdleSheet",
+  "patrikIdleSheet",
+  "vesperUpdateSheet",
+  "tubesSheet",
+  "float2Sheet",
+  "float1Sheet",
+  "masterIdleSheet",
+  "masterCocoonSheet",
+  "masterCocoonUpdateSheet",
 ]);
 
 type SceneManifestAsset = {

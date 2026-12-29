@@ -1,7 +1,7 @@
 export const BUILDER_SCENE_SELECT_PREFIX = "builder:";
 
 export type BuilderAssetType = "prop" | "animated";
-export type BuilderAnimatedPreset = "main-character" | "main-character-v2" | "character-idle" | "cat" | "wind-turbine" | "statue" | "working-desk" | "vinyl-turning" | "two-character-fight" | "small-breath-and-bre" | "character-slightly-t" | "animate-only-subtle" | "dont-change-the-ima" | "the-hands-emerge-fro" | "typing-gently" | "webflow-typing" | "frog-jump" | "frog-idle" | "copper-idle" | "moss-idle" | "moss-walk" | "moss-pickup" | "moss-lantern-walk" | "mechanical-frog-tamer" | "mecha-frog-wave" | "mecha-frog-look-up" | "mecha-frog-crouch" | "raven" | "willow-tree" | "vesper-idle" | "creation-machine";
+export type BuilderAnimatedPreset = "main-character" | "main-character-v2" | "character-idle" | "cat" | "wind-turbine" | "statue" | "working-desk" | "vinyl-turning" | "two-character-fight" | "small-breath-and-bre" | "character-slightly-t" | "animate-only-subtle" | "dont-change-the-ima" | "the-hands-emerge-fro" | "typing-gently" | "webflow-typing" | "frog-jump" | "frog-idle" | "copper-idle" | "moss-idle" | "moss-walk" | "moss-pickup" | "moss-lantern-walk" | "mechanical-frog-tamer" | "mecha-frog-wave" | "mecha-frog-look-up" | "mecha-frog-crouch" | "raven" | "willow-tree" | "vesper-idle" | "creation-machine" | "varn-idle" | "patrik-idle" | "master-idle" | "tubes" | "vesper-update" | "float-2" | "float-1" | "master-cocoon" | "master-cocoon-update";
 
 export const BUILDER_ANIMATED_PRESET_OPTIONS: Array<{ id: BuilderAnimatedPreset; label: string }> = [
   { id: "main-character", label: "Main Character" },
@@ -35,6 +35,15 @@ export const BUILDER_ANIMATED_PRESET_OPTIONS: Array<{ id: BuilderAnimatedPreset;
   { id: "willow-tree", label: "Willow Tree" },
   { id: "vesper-idle", label: "Vesper" },
   { id: "creation-machine", label: "Creation Machine" },
+  { id: "varn-idle", label: "Varn — The Listener" },
+  { id: "patrik-idle", label: "Welcome Patrik" },
+  { id: "master-idle", label: "Master" },
+  { id: "tubes", label: "Tubes" },
+  { id: "vesper-update", label: "Vesper Update" },
+  { id: "float-2", label: "Float 2" },
+  { id: "float-1", label: "Float 1" },
+  { id: "master-cocoon", label: "Master Cocoon" },
+  { id: "master-cocoon-update", label: "Master Cocoon Update" },
 ];
 
 export const LIGHT_PARTICLE_PRESETS = {

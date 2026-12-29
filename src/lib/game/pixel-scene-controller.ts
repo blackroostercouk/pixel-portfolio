@@ -23,7 +23,7 @@ import {
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from "./constants";
-import { sceneAssetsManifest } from "./asset-manifest";
+import { coreAssetsManifest, onDemandAssets } from "./asset-manifest";
 import {
   backgroundSprite,
   effectSprites,
@@ -358,6 +358,15 @@ const RAVEN_SEQUENCE = [5, 8, 6].flatMap((rests) => [
 const HOTSPOT_EDIT_ALPHA = 0.3;
 
 const SHEET_ANIMATIONS = {
+  "master-cocoon": { frameMs: 59, width: 981, height: 720, anchorX: 0.5, anchorY: 1 },
+  "master-cocoon-update": { frameMs: 120, width: 981, height: 731, anchorX: 0.5, anchorY: 1 },
+  "master-idle": { frameMs: 120, width: 900, height: 640, anchorX: 0.5, anchorY: 0.984 },
+  "float-1": { frameMs: 117, width: 82, height: 308, anchorX: 0.5, anchorY: 1 },
+  "float-2": { frameMs: 119, width: 106, height: 308, anchorX: 0.5, anchorY: 1 },
+  "tubes": { frameMs: 120, width: 401, height: 800, anchorX: 0.5, anchorY: 1 },
+  "vesper-update": { frameMs: 111, width: 233, height: 390, anchorX: 0.42, anchorY: 0.988 },
+  "patrik-idle": { frameMs: 59, width: 283, height: 310, anchorX: 0.5, anchorY: 0.975 },
+  "varn-idle": { frameMs: 59, width: 236, height: 380, anchorX: 0.5, anchorY: 0.99 },
   "vesper-idle": { frameMs: 100, width: 224, height: 390, anchorX: 0.38, anchorY: 0.975 },
   "creation-machine": { frameMs: 55, width: 316, height: 630, anchorX: 0.5, anchorY: 0.997 },
   "willow-tree": { frameMs: 64, width: 400, height: 369, anchorX: 0.48, anchorY: 0.99 },
@@ -649,6 +658,15 @@ const MOVE_ANIMATIONS: Record<
   "raven": { clip: () => createSheetClip("raven"), ...SHEET_ANIMATIONS["raven"] },
   "willow-tree": { clip: () => createSheetClip("willow-tree"), ...SHEET_ANIMATIONS["willow-tree"] },
   "creation-machine": { clip: () => createSheetClip("creation-machine"), ...SHEET_ANIMATIONS["creation-machine"] },
+  "master-cocoon": { clip: () => createSheetClip("master-cocoon"), ...SHEET_ANIMATIONS["master-cocoon"] },
+  "master-cocoon-update": { clip: () => createSheetClip("master-cocoon-update"), ...SHEET_ANIMATIONS["master-cocoon-update"] },
+  "master-idle": { clip: () => createSheetClip("master-idle"), ...SHEET_ANIMATIONS["master-idle"] },
+  "float-1": { clip: () => createSheetClip("float-1"), ...SHEET_ANIMATIONS["float-1"] },
+  "float-2": { clip: () => createSheetClip("float-2"), ...SHEET_ANIMATIONS["float-2"] },
+  "tubes": { clip: () => createSheetClip("tubes"), ...SHEET_ANIMATIONS["tubes"] },
+  "vesper-update": { clip: () => createSheetClip("vesper-update"), ...SHEET_ANIMATIONS["vesper-update"] },
+  "patrik-idle": { clip: () => createSheetClip("patrik-idle"), ...SHEET_ANIMATIONS["patrik-idle"] },
+  "varn-idle": { clip: () => createSheetClip("varn-idle"), ...SHEET_ANIMATIONS["varn-idle"] },
   "vesper-idle": { clip: () => createSheetClip("vesper-idle"), ...SHEET_ANIMATIONS["vesper-idle"] },
   "mecha-frog-wave": { clip: () => createSheetClip("mecha-frog-wave"), ...SHEET_ANIMATIONS["mecha-frog-wave"] },
   "mecha-frog-look-up": { clip: () => createSheetClip("mecha-frog-look-up"), ...SHEET_ANIMATIONS["mecha-frog-look-up"] },
@@ -1053,6 +1071,8 @@ export class PixelSceneController {
 
   setLayoutMode(enabled: boolean) {
     this.isLayoutModeEnabled = enabled;
+    // The editor can pick any animation, so it needs all of them.
+    if (enabled) void Assets.load(onDemandAssets());
 
     // Put moved sprites back before editing, so their saved position stays untouched.
     if (enabled) {
@@ -1771,6 +1791,13 @@ export class PixelSceneController {
       cr.walkHeight = Math.round(h * cr.walkHeightRatio);
     }
 
+    // A light pulses around its base size every frame, so the base has to change too.
+    const light = this.customLightsById.get(selectedSprite.config.id);
+    if (light) {
+      light.baseWidth = w;
+      light.baseHeight = h;
+    }
+
     if (selectedSprite.animator) {
       selectedSprite.animator.setSize(w, h);
     } else {
@@ -2007,7 +2034,7 @@ export class PixelSceneController {
     const onProgress = this.options.onLoadProgress;
 
     if (!_manifestInitialized) {
-      await Assets.init({ manifest: sceneAssetsManifest });
+      await Assets.init({ manifest: coreAssetsManifest });
       _manifestInitialized = true;
     }
 
@@ -2030,6 +2057,9 @@ export class PixelSceneController {
       }
       onProgress?.(1);
     }
+
+    const sceneAssets = onDemandAssets(this.options.runtimeSceneSprites ?? []);
+    if (sceneAssets.length) await Assets.load(sceneAssets);
 
     const bgSrcsToLoad: string[] = [];
     const bgVideoSrcsToLoad: string[] = [];
@@ -2759,7 +2789,7 @@ export class PixelSceneController {
         const i = (y * size + x) * 4;
         // R channel drives horizontal displacement, G drives vertical
         const r = Math.sin((x / size) * Math.PI * 4 + (y / size) * Math.PI * 2) * 0.5 + 0.5;
-        const g = Math.cos((y / size) * Math.PI * 4 + (x / size) * Math.PI * 1.5) * 0.5 + 0.5;
+        const g = Math.cos((y / size) * Math.PI * 4 + (x / size) * Math.PI * 2) * 0.5 + 0.5;
         data[i]     = Math.round(r * 255);
         data[i + 1] = Math.round(g * 255);
         data[i + 2] = 128;
@@ -2795,8 +2825,10 @@ export class PixelSceneController {
         const dispTexture = PixelSceneController.createWaveDisplacementTexture();
         const dispSprite = new Sprite(dispTexture);
         dispSprite.texture.source.addressMode = "repeat";
-        dispSprite.width = sprite.width;
-        dispSprite.height = sprite.height;
+        // A small repeating tile. Stretched over the whole sprite, the waves get so
+        // long on a big image that their movement cannot be seen.
+        dispSprite.width = 384;
+        dispSprite.height = 160;
         const dispFilter = new DisplacementFilter({ sprite: dispSprite, scale: 4 });
         entry.displacementSprite = dispSprite;
         entry.displacementFilter = dispFilter;
@@ -2851,6 +2883,40 @@ export class PixelSceneController {
     return sprite;
   }
 
+  /**
+   * In layout mode only the painted pixels of an image can be picked, so a large
+   * overlay that is mostly transparent does not swallow clicks meant for what is
+   * behind it. Play mode keeps the whole rectangle, which is easier to hit.
+   */
+  private passClicksThroughTransparency(sprite: Sprite) {
+    const { width, height } = sprite.texture.orig;
+    const resource = (sprite.texture.source as { resource?: unknown }).resource;
+    if (!(resource instanceof ImageBitmap || resource instanceof HTMLImageElement)) return;
+
+    // A small copy is precise enough for clicking.
+    const scale = Math.min(1, 512 / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return;
+    context.drawImage(resource, 0, 0, canvas.width, canvas.height);
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+
+    sprite.hitArea = {
+      // x and y are relative to the sprite's anchor point.
+      contains: (x: number, y: number) => {
+        const u = x + sprite.anchor.x * width;
+        const v = y + sprite.anchor.y * height;
+        if (u < 0 || v < 0 || u >= width || v >= height) return false;
+        if (!this.isLayoutModeEnabled) return true;
+        const column = Math.min(canvas.width - 1, Math.floor(u * scale));
+        const row = Math.min(canvas.height - 1, Math.floor(v * scale));
+        return data[(row * canvas.width + column) * 4 + 3] > 16;
+      },
+    };
+  }
+
   private registerLayoutEditableSprite(
     config: SceneSpriteConfig,
     sprite: Sprite,
@@ -2860,6 +2926,9 @@ export class PixelSceneController {
       return;
     }
     if (config.flipX) sprite.scale.x = -Math.abs(sprite.scale.x);
+    if (config.src && !config.runtimeType && !(sprite instanceof AnimatedSprite)) {
+      this.passClicksThroughTransparency(sprite);
+    }
 
     sprite.on("pointerdown", (event: FederatedPointerEvent) =>
       this.handleLayoutPointerDown(config.id, event),
@@ -3019,8 +3088,10 @@ export class PixelSceneController {
       config.runtimeType === "character";
     const snapshotX = isSceneWalkCharacter && !this.isLayoutModeEnabled ? config.x : Math.round(sprite.position.x);
     const snapshotY = isSceneWalkCharacter && !this.isLayoutModeEnabled ? config.y : Math.round(sprite.position.y);
-    const snapshotWidth = isSceneWalkCharacter ? config.width : Math.round(Math.abs(sprite.width));
-    const snapshotHeight = isSceneWalkCharacter ? config.height : Math.round(Math.abs(sprite.height));
+    // A light's drawn size pulses; report and save the size it was given.
+    const keepsConfigSize = isSceneWalkCharacter || this.customLightsById.has(config.id);
+    const snapshotWidth = keepsConfigSize ? config.width : Math.round(Math.abs(sprite.width));
+    const snapshotHeight = keepsConfigSize ? config.height : Math.round(Math.abs(sprite.height));
     const resolvedInteraction = this.getResolvedInteractionConfig(config.id);
     const movedFrom = entry.motion?.origin;
     const sequenceStart = entry.sequenceStart;
@@ -3593,9 +3664,10 @@ export class PixelSceneController {
       this.updateLayoutSpriteMotion(entry, deltaMs);
       if (entry.displacementSprite && entry.displacementFilter) {
         entry.waterElapsedMs = (entry.waterElapsedMs ?? 0) + deltaMs;
-        const t = entry.waterElapsedMs * 0.0005;
-        entry.displacementSprite.x = Math.sin(t) * 12;
-        entry.displacementSprite.y = t * 20 % (entry.sprite.height || 64);
+        // Scroll the tile; wrapping by one tile is seamless.
+        const { width, height } = entry.displacementSprite;
+        entry.displacementSprite.x = (entry.waterElapsedMs * 0.03) % width;
+        entry.displacementSprite.y = (entry.waterElapsedMs * 0.045) % height;
       }
       // Shadows follow their sprite: walking, move actions, dragging and nudging.
       if (entry.shadowSprite) this.applyShadowToLayoutSprite(entry);
@@ -3614,6 +3686,14 @@ export class PixelSceneController {
         runtime.sprite.width = runtime.baseWidth * (1 + scalePulse);
         runtime.sprite.height = runtime.baseHeight * (1 + scalePulse * 0.76);
         runtime.particleSystem?.update(deltaMs);
+
+        // Particles are ordered with their light, whichever layer and Z it is given.
+        const particles = runtime.particleSystem?.container;
+        const parent = runtime.sprite.parent;
+        if (particles && parent) {
+          if (particles.parent !== parent) parent.addChild(particles);
+          particles.zIndex = runtime.sprite.zIndex + 0.5;
+        }
       }
     }
 
