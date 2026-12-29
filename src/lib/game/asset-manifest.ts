@@ -294,6 +294,15 @@ export const sceneAssetsManifest: AssetsManifest = {
         { alias: "mechaFrogLookUpSheet", src: "/assets/scene/mecha-frog-look-up/mecha-frog-look-up.json" },
         { alias: "ravenSheet", src: "/assets/scene/raven/raven.json" },
         { alias: "vesperIdleSheet", src: "/assets/scene/vesper-idle/vesper-idle.json" },
+        { alias: "masterCocoonUpdateSheet", src: "/assets/scene/master-cocoon-update/master-cocoon-update.json" },
+        { alias: "masterCocoonSheet", src: "/assets/scene/master-cocoon/master-cocoon.json" },
+        { alias: "masterIdleSheet", src: "/assets/scene/master-idle/master-idle.json" },
+        { alias: "float1Sheet", src: "/assets/scene/float-1/float-1.json" },
+        { alias: "float2Sheet", src: "/assets/scene/float-2/float-2.json" },
+        { alias: "tubesSheet", src: "/assets/scene/tubes/tubes.json" },
+        { alias: "vesperUpdateSheet", src: "/assets/scene/vesper-update/vesper-update.json" },
+        { alias: "patrikIdleSheet", src: "/assets/scene/patrik-idle/patrik-idle.json" },
+        { alias: "varnIdleSheet", src: "/assets/scene/varn-idle/varn-idle.json" },
         { alias: "creationMachineSheet", src: "/assets/scene/creation-machine/creation-machine.json" },
         { alias: "willowTreeSheet", src: "/assets/scene/willow-tree/willow-tree.json" },
         { alias: "mechaFrogCrouchSheet", src: "/assets/scene/mecha-frog-crouch/mecha-frog-crouch.json" },
@@ -325,3 +334,45 @@ export const sceneAssetsManifest: AssetsManifest = {
     },
   ],
 };
+
+// ─── Loading only what a scene uses ──────────────────────────────────────────
+
+/** Animation folders under /assets/scene that are downloaded only for scenes using them. */
+const ON_DEMAND_FOLDERS = new Set([
+  "animate-only-subtle", "character-idle", "character-slightly-t", "copper-idle", "creation-machine",
+  "dont-change-the-ima", "float-1", "float-2", "frog-idle", "frog-jump", "master-cocoon",
+  "master-cocoon-update", "master-idle", "mecha-frog-crouch", "mecha-frog-look-up", "mecha-frog-wave",
+  "mechanical-frog-tamer", "moss-idle", "moss-lantern-walk", "moss-pickup", "moss-walk", "patrik-idle",
+  "raven", "small-breath-and-bre", "statue", "the-hands-emerge-fro", "tubes", "two-character-fight",
+  "typing-gently", "ufo", "varn-idle", "vesper-idle", "vesper-update", "vinyl-turning", "webflow-typing",
+  "willow-tree", "wind-turbine", "working-desk",
+]);
+/** Folders of single props, each downloaded only when a scene names it. */
+const ON_DEMAND_PROP_FOLDERS = new Set(["knottyones", "shopify", "webflow"]);
+
+type SharedAsset = { alias: string; src: string };
+
+const sharedAssets = sceneAssetsManifest.bundles[0].assets as SharedAsset[];
+const folderOf = (src: string) => src.split("/")[3] ?? "";
+const isOnDemand = ({ src }: SharedAsset) =>
+  ON_DEMAND_FOLDERS.has(folderOf(src)) || ON_DEMAND_PROP_FOLDERS.has(folderOf(src));
+
+/** What every scene needs up front. */
+export const coreAssetsManifest: AssetsManifest = {
+  bundles: [{ name: "shared", assets: sharedAssets.filter((asset) => !isOnDemand(asset)) }],
+};
+
+/**
+ * The on-demand assets a scene mentions, by animation name, alias or path.
+ * Without a scene, all of them: the editor can switch to any animation.
+ */
+export function onDemandAssets(scene?: unknown): SharedAsset[] {
+  const assets = sharedAssets.filter(isOnDemand);
+  if (scene === undefined) return assets;
+  const text = JSON.stringify(scene);
+  return assets.filter(({ alias, src }) => {
+    const folder = folderOf(src);
+    const usesAnimation = ON_DEMAND_FOLDERS.has(folder) && new RegExp(`"${folder}(-\\d{3})?"`).test(text);
+    return usesAnimation || text.includes(`"${alias}"`) || text.includes(`"${src}"`);
+  });
+}

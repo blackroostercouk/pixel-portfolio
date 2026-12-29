@@ -150,6 +150,27 @@ import type { BuilderAssetType, BuilderAnimatedPreset } from "@/lib/game/builder
 
 // ─── Section accordion ────────────────────────────────────────────────────────
 
+// Keeps what is being typed, so "300" is not forced up to the minimum at "3".
+function SizeInput({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      className="layout-panel__input"
+      type="number"
+      min={8}
+      max={2000}
+      step={4}
+      value={draft ?? value}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const next = Number(e.target.value);
+        if (next >= 8) onChange(next);
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
 function LayoutPanelSection({
   title,
   defaultOpen = false,
@@ -502,6 +523,22 @@ export function LayoutPanel({
               step={5}
               value={Math.round((activeBuilderScene.vignetteStrength ?? DEFAULT_VIGNETTE_STRENGTH) * 100)}
               onChange={(e) => onUpdateActiveBuilderScene({ vignetteStrength: Number(e.target.value) / 100 })}
+            />
+          </label>
+        ) : null}
+        {isBuilderScene && activeBuilderScene ? (
+          <label className="layout-panel__field">
+            <span className="layout-panel__label">
+              Grain {activeBuilderScene.grainStrength ? `${Math.round(activeBuilderScene.grainStrength * 100)}%` : "Off"}
+            </span>
+            <input
+              className="layout-panel__input"
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={Math.round((activeBuilderScene.grainStrength ?? 0) * 100)}
+              onChange={(e) => onUpdateActiveBuilderScene({ grainStrength: Number(e.target.value) / 100 || undefined })}
             />
           </label>
         ) : null}
@@ -971,40 +1008,21 @@ export function LayoutPanel({
                 {isLightSelected ? (
                   <LayoutPanelSection title="Light Settings" defaultOpen>
                     <div className="layout-panel__field-row">
-                      <label className="layout-panel__field">
-                        <span className="layout-panel__label">Width</span>
-                        <input
-                          className="layout-panel__input"
-                          type="number"
-                          min={8}
-                          max={2000}
-                          step={4}
-                          value={selectedLayoutSpriteLive?.width ?? 200}
-                          onChange={(e) =>
-                            controllerRef.current?.setSizeSelectedLayoutSprite(
-                              Number(e.target.value),
-                              selectedLayoutSpriteLive?.height ?? 200
-                            )
-                          }
-                        />
-                      </label>
-                      <label className="layout-panel__field">
-                        <span className="layout-panel__label">Height</span>
-                        <input
-                          className="layout-panel__input"
-                          type="number"
-                          min={8}
-                          max={2000}
-                          step={4}
-                          value={selectedLayoutSpriteLive?.height ?? 200}
-                          onChange={(e) =>
-                            controllerRef.current?.setSizeSelectedLayoutSprite(
-                              selectedLayoutSpriteLive?.width ?? 200,
-                              Number(e.target.value)
-                            )
-                          }
-                        />
-                      </label>
+                      {(["width", "height"] as const).map((side) => (
+                        <label key={side} className="layout-panel__field">
+                          <span className="layout-panel__label">{side === "width" ? "Width" : "Height"}</span>
+                          <SizeInput
+                            key={selectedLayoutSpriteLive?.id}
+                            value={selectedLayoutSpriteLive?.[side] ?? 200}
+                            onChange={(next) =>
+                              controllerRef.current?.setSizeSelectedLayoutSprite(
+                                side === "width" ? next : (selectedLayoutSpriteLive?.width ?? 200),
+                                side === "height" ? next : (selectedLayoutSpriteLive?.height ?? 200),
+                              )
+                            }
+                          />
+                        </label>
+                      ))}
                     </div>
                     <label className="layout-panel__field">
                       <span className="layout-panel__label">Color</span>

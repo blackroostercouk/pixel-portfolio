@@ -94,6 +94,15 @@ export type SceneAssetId =
   | "willow-tree-000"
   | "vesper-idle-000"
   | "creation-machine-000"
+  | "varn-idle-000"
+  | "patrik-idle-000"
+  | "master-idle-000"
+  | "tubes-000"
+  | "vesper-update-000"
+  | "float-2-000"
+  | "float-1-000"
+  | "master-cocoon-000"
+  | "master-cocoon-update-000"
   | "characterV2";
 
 export type SceneActionIconKind = "info" | "collect";
@@ -397,7 +406,16 @@ export type SceneRuntimeSpriteType =
   | "raven"
   | "willow-tree"
   | "vesper-idle"
-  | "creation-machine";
+  | "creation-machine"
+  | "varn-idle"
+  | "patrik-idle"
+  | "master-idle"
+  | "tubes"
+  | "vesper-update"
+  | "float-2"
+  | "float-1"
+  | "master-cocoon"
+  | "master-cocoon-update";
 
 export type SceneSpriteConfig = {
   id: string;
@@ -414,7 +432,7 @@ export type SceneSpriteConfig = {
   scaleY?: number;
   rotation?: number;
   alpha?: number;
-  blendMode?: "normal" | "screen" | "add" | "lighten";
+  blendMode?: "normal" | "screen" | "add" | "lighten" | "multiply";
   ignoreSceneScale?: boolean;
   layer?: SceneLayerName;
   zIndex?: number;
@@ -474,7 +492,7 @@ export type LayoutSpriteSnapshot = {
   scaleY?: number;
   rotation?: number;
   alpha?: number;
-  blendMode?: "normal" | "screen" | "add" | "lighten";
+  blendMode?: "normal" | "screen" | "add" | "lighten" | "multiply";
   ignoreSceneScale?: boolean;
   layer?: SceneLayerName;
   zIndex?: number;

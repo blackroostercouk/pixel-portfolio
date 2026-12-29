@@ -1421,6 +1421,14 @@ export function PixelScene() {
           />
         ) : null}
 
+        {currentScene.id === "scene-builder" && layout.activeBuilderScene?.grainStrength ? (
+          <div
+            className="scene-grain"
+            aria-hidden="true"
+            style={{ opacity: layout.activeBuilderScene.grainStrength }}
+          />
+        ) : null}
+
         <SceneLoadingScreen isVisible={!isReady} progress={loadProgress} />
 
         {isFullscreen && isPortrait ? (
