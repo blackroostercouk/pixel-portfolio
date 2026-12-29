@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
+import { ImagePicker, ItemPicker } from "@/components/game-ui/image-picker";
 import type { SceneSpriteInteractionConfig, LayoutSpriteSnapshot, CollectibleItemDefinition } from "@/lib/game/types";
 import type { RefObject } from "react";
 import type { PixelSceneController } from "@/lib/game/pixel-scene-controller";
@@ -38,6 +39,11 @@ export function CollectEditor({
   if (!isOpen || !interaction?.clickable || !interaction?.collectible) return null;
 
   const targetOptions = allLayoutSprites.filter((s) => s.id !== selectedSpriteId);
+  const getSpriteName = (id: string) =>
+    targetOptions.find((s) => s.id === id)?.interaction?.infoTitle ?? id;
+  const getSpriteThumbnail = (id: string) => controllerRef.current?.getLayoutSpriteThumbnail(id);
+  const updateInteraction = (patch: Partial<SceneSpriteInteractionConfig>) =>
+    controllerRef.current?.updateSelectedLayoutSpriteInteraction(patch);
 
   return (
     <div className="layout-info-editor-backdrop" onClick={onClose}>
@@ -133,25 +139,16 @@ export function CollectEditor({
                 Bu item seçiliyken hangi objeye tıklanınca aksiyon tetiklensin?
               </p>
 
-              <label className="layout-panel__field">
-                <span className="layout-panel__label">Target Object</span>
-                <select
-                  className="layout-panel__input"
-                  value={interaction?.collectTargetObjectId ?? NONE_VALUE}
-                  onChange={(e) =>
-                    controllerRef.current?.updateSelectedLayoutSpriteInteraction({
-                      collectTargetObjectId: e.target.value === NONE_VALUE ? undefined : e.target.value,
-                    })
-                  }
-                >
-                  <option value={NONE_VALUE}>None</option>
-                  {targetOptions.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.interaction?.infoTitle ?? s.id}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <ImagePicker
+                key={`target-${selectedSpriteId}`}
+                label="Target Object"
+                value={interaction?.collectTargetObjectId}
+                options={targetOptions.map((s) => s.id)}
+                emptyLabel="None"
+                getPreview={getSpriteThumbnail}
+                getName={getSpriteName}
+                onChange={(id) => updateInteraction({ collectTargetObjectId: id })}
+              />
 
               {interaction?.collectTargetObjectId ? (
                 <>
@@ -187,44 +184,24 @@ export function CollectEditor({
                   {(interaction?.collectTargetAction ?? "openModal") === "giveCollectible" ? (
                     <>
                       {collectibleItems.length > 0 ? (
-                        <label className="layout-panel__field">
-                          <span className="layout-panel__label">Reward from Registry</span>
-                          <select
-                            className="layout-panel__input"
-                            value={interaction?.rewardCollectibleItemId ?? NONE_VALUE}
-                            onChange={(e) =>
-                              controllerRef.current?.updateSelectedLayoutSpriteInteraction({
-                                rewardCollectibleItemId: e.target.value === NONE_VALUE ? undefined : e.target.value,
-                              })
-                            }
-                          >
-                            <option value={NONE_VALUE}>Manual (below)</option>
-                            {collectibleItems.map((item) => (
-                              <option key={item.id} value={item.id}>{item.label}</option>
-                            ))}
-                          </select>
-                        </label>
+                        <ItemPicker
+                          key={`reward-item-${selectedSpriteId}`}
+                          label="Reward from Registry"
+                          value={interaction?.rewardCollectibleItemId}
+                          items={collectibleItems}
+                          emptyLabel="Manual (below)"
+                          onChange={(id) => updateInteraction({ rewardCollectibleItemId: id })}
+                        />
                       ) : null}
 
-                      <label className="layout-panel__field">
-                        <span className="layout-panel__label">Reward Image</span>
-                        <select
-                          className="layout-panel__input"
-                          value={interaction?.collectTargetCollectibleSrc ?? NONE_VALUE}
-                          onChange={(e) =>
-                            controllerRef.current?.updateSelectedLayoutSpriteInteraction({
-                              collectTargetCollectibleSrc: e.target.value === NONE_VALUE ? undefined : e.target.value,
-                            })
-                          }
-                        >
-                          <option value={NONE_VALUE}>Select image...</option>
-                          {layoutInfoImageOptions.map((src) => (
-                            <option key={src} value={src}>
-                              {src.split("/").pop()}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <ImagePicker
+                        key={`reward-image-${selectedSpriteId}`}
+                        label="Reward Image"
+                        value={interaction?.collectTargetCollectibleSrc}
+                        options={layoutInfoImageOptions}
+                        emptyLabel="Select image..."
+                        onChange={(src) => updateInteraction({ collectTargetCollectibleSrc: src })}
+                      />
 
                       <label className="layout-panel__field">
                         <span className="layout-panel__label">Reward Label</span>
@@ -245,25 +222,16 @@ export function CollectEditor({
                         Bu reward item başka bir objeyle de kullanılabilir:
                       </p>
 
-                      <label className="layout-panel__field">
-                        <span className="layout-panel__label">Reward → Target Object</span>
-                        <select
-                          className="layout-panel__input"
-                          value={interaction?.rewardTargetObjectId ?? NONE_VALUE}
-                          onChange={(e) =>
-                            controllerRef.current?.updateSelectedLayoutSpriteInteraction({
-                              rewardTargetObjectId: e.target.value === NONE_VALUE ? undefined : e.target.value,
-                            })
-                          }
-                        >
-                          <option value={NONE_VALUE}>None</option>
-                          {targetOptions.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.interaction?.infoTitle ?? s.id}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <ImagePicker
+                        key={`reward-target-${selectedSpriteId}`}
+                        label="Reward → Target Object"
+                        value={interaction?.rewardTargetObjectId}
+                        options={targetOptions.map((s) => s.id)}
+                        emptyLabel="None"
+                        getPreview={getSpriteThumbnail}
+                        getName={getSpriteName}
+                        onChange={(id) => updateInteraction({ rewardTargetObjectId: id })}
+                      />
 
                       {interaction?.rewardTargetObjectId ? (
                         <>

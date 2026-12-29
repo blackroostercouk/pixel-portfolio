@@ -22,6 +22,21 @@ const BUILT_IN_ITEM_EXCLUDED_ALIASES = new Set([
   "bubbleMouse",
   "infoIcon",
   "collectIcon",
+  "frogJumpSheet",
+  "frogIdleSheet",
+  "copperIdleSheet",
+  "mossIdleSheet",
+  "mossWalkSheet",
+  "mossPickupSheet",
+  "mossLanternWalkSheet",
+  "mechanicalFrogTamerSheet",
+  "mechaFrogWaveSheet",
+  "mechaFrogLookUpSheet",
+  "mechaFrogCrouchSheet",
+  "ravenSheet",
+  "willowTreeSheet",
+  "creationMachineSheet",
+  "vesperIdleSheet",
 ]);
 
 type SceneManifestAsset = {

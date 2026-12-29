@@ -26,7 +26,14 @@ export type BuilderSceneDefinition = {
   sprites: LayoutSpriteSnapshot[];
   rainEnabled?: boolean;
   starsEnabled?: boolean;
+  rainLayers?: import("../effects/rain-config").RainLayerSettings[];
+  /** 0–1. Unset means the default soft vignette. */
+  vignetteStrength?: number;
+  rainGroundDepth?: number; // px above the ground line where drops may land
+  rainGroundLine?: number; // world y of the nearest landing line
 };
+
+export const DEFAULT_VIGNETTE_STRENGTH = 0.35;
 
 export type SceneOverrideDefinition = {
   backgroundSrc?: string | null;
@@ -52,6 +59,10 @@ export function useSceneLayoutEditor(
   const lastPersistedSceneOverridesJsonRef = useRef("{}");
   const autoPersistSceneOverridesTimeoutRef = useRef<number | null>(null);
   const hasLoadedBuilderScenesRef = useRef(false);
+  // Version of the saved scenes this tab is editing; the server refuses saves on an older one.
+  const builderScenesVersionRef = useRef<string | undefined>(undefined);
+  const builderScenesSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const [isSaveOutdated, setIsSaveOutdated] = useState(false);
   const lastPersistedBuilderScenesJsonRef = useRef("[]");
   const autoPersistBuilderScenesTimeoutRef = useRef<number | null>(null);
 
@@ -205,7 +216,10 @@ export function useSceneLayoutEditor(
     if (nextJson === lastPersistedBuilderScenesJsonRef.current) return;
 
     // Always backup to localStorage so changes survive a network failure
-    try { localStorage.setItem("builderScenes_backup", nextJson); } catch { /* ignore */ }
+    try {
+      localStorage.setItem("builderScenes_backup", nextJson);
+      localStorage.setItem("builderScenes_backup_version", builderScenesVersionRef.current ?? "");
+    } catch { /* ignore */ }
 
     autoPersistBuilderScenesTimeoutRef.current = window.setTimeout(() => {
       setLayoutSaveState("saving");
@@ -253,8 +267,9 @@ export function useSceneLayoutEditor(
       try {
         const res = await fetch("/api/builder-scenes");
         if (!res.ok) return;
-        const data = (await res.json()) as { scenes?: BuilderSceneDefinition[] };
+        const data = (await res.json()) as { scenes?: BuilderSceneDefinition[]; version?: string };
         let scenes = data.scenes ?? [];
+        builderScenesVersionRef.current = data.version;
 
         // Recover sprites: prefer whichever source has more sprites per scene.
         // Priority: localStorage (most recent edits) > JSON snapshot (hardcoded) > Supabase
@@ -263,7 +278,14 @@ export function useSceneLayoutEditor(
         let localBackup: BuilderSceneDefinition[] = [];
         try {
           const backupJson = localStorage.getItem("builderScenes_backup");
-          if (backupJson) localBackup = JSON.parse(backupJson) as BuilderSceneDefinition[];
+          if (backupJson) {
+            // A backup made against older saved scenes is kept aside, never merged back.
+            if (localStorage.getItem("builderScenes_backup_version") === data.version) {
+              localBackup = JSON.parse(backupJson) as BuilderSceneDefinition[];
+            } else {
+              localStorage.setItem("builderScenes_outdated", backupJson);
+            }
+          }
         } catch { /* ignore */ }
 
         scenes = scenes.map((scene) => {
@@ -378,13 +400,22 @@ export function useSceneLayoutEditor(
     }
   };
 
-  const persistBuilderScenes = async (scenes: BuilderSceneDefinition[]) => {
-    const res = await fetch("/api/builder-scenes", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scenes }),
+  const persistBuilderScenes = (scenes: BuilderSceneDefinition[]) => {
+    // One save at a time, so each one builds on the version the previous one returned.
+    const save = builderScenesSaveQueueRef.current.then(async () => {
+      const res = await fetch("/api/builder-scenes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenes, baseVersion: builderScenesVersionRef.current }),
+      });
+      if (res.status === 409) setIsSaveOutdated(true);
+      if (!res.ok) throw new Error("Failed to persist builder scenes.");
+      const { version } = (await res.json()) as { version?: string };
+      builderScenesVersionRef.current = version;
+      try { localStorage.setItem("builderScenes_backup_version", version ?? ""); } catch { /* ignore */ }
     });
-    if (!res.ok) throw new Error("Failed to persist builder scenes.");
+    builderScenesSaveQueueRef.current = save.catch(() => {});
+    return save;
   };
 
   const saveCollectibleItems = async (items: CollectibleItemDefinition[]) => {
@@ -677,6 +708,36 @@ export function useSceneLayoutEditor(
     setSelectedLayoutSpriteId(nextId);
   };
 
+  const addHotspotToScene = async () => {
+    const nextId = `hotspot-${Date.now()}`;
+    const hotspot: LayoutSpriteSnapshot = {
+      id: nextId,
+      assetId: nextId,
+      runtimeType: "hotspot",
+      x: 960,
+      y: 800,
+      width: 150,
+      height: 300,
+      anchorX: 0.5,
+      anchorY: 1,
+      layer: "environmentLayer",
+      zIndex: 20,
+    };
+
+    if (currentSceneId === "scene-builder" && activeBuilderScene) {
+      setBuilderScenes((current) =>
+        current.map((s) =>
+          s.id === activeBuilderScene.id ? { ...s, sprites: [...s.sprites, hotspot] } : s,
+        ),
+      );
+      setBuilderSceneRenderVersion((v) => v + 1);
+    } else {
+      await addSpriteToCurrentScene(hotspot);
+    }
+
+    setSelectedLayoutSpriteId(nextId);
+  };
+
   const addSpriteToCurrentScene = async (sprite: LayoutSpriteSnapshot) => {
     const existingSprites =
       sceneOverridesRef.current[currentSceneId as SceneId]?.sprites ?? effectiveLayoutSprites;
@@ -790,6 +851,7 @@ export function useSceneLayoutEditor(
     layoutSaveState,
     layoutSaveLabel,
     builderScenes,
+    isSaveOutdated,
     setBuilderScenes,
     activeBuilderSceneId,
     setActiveBuilderSceneId,
@@ -833,6 +895,7 @@ export function useSceneLayoutEditor(
     addBuilderItemToScene,
     addRuntimeLightToScene,
     addRuntimeSmokeToScene,
+    addHotspotToScene,
     handleBuilderAssetUpload,
     markLayoutSaveSuccess,
     markLayoutSaveError,
@@ -943,6 +1006,138 @@ function buildAnimatedPresetSprite(
       id: nextId, assetId: "typingGently", runtimeType: "typing-gently",
       x: 960, y: 1071, width: 506, height: 326,
       anchorX: 0.5, anchorY: 1,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "main-character-v2") {
+    return {
+      id: nextId, assetId: "characterV2", runtimeType: "character",
+      x: 960, y: 1071, width: 136, height: 354,
+      anchorX: 0.5, anchorY: 1,
+      layer: "actorLayer", zIndex: 2,
+    };
+  }
+  if (preset === "copper-idle") {
+    return {
+      id: nextId, assetId: "copper-idle-000", runtimeType: "copper-idle",
+      // Sized for the shopkeeper spot behind the counter in the Copper interior.
+      x: 960, y: 1000, width: 360, height: 554,
+      anchorX: 0.5, anchorY: 0.97,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "moss-idle") {
+    return {
+      id: nextId, assetId: "moss-idle-000", runtimeType: "moss-idle",
+      x: 960, y: 1000, width: 223, height: 347,
+      anchorX: 0.5, anchorY: 0.97,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "moss-walk") {
+    return {
+      id: nextId, assetId: "moss-walk-000", runtimeType: "moss-walk",
+      x: 960, y: 1000, width: 265, height: 349,
+      anchorX: 0.5, anchorY: 0.95,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "moss-pickup") {
+    return {
+      id: nextId, assetId: "moss-pickup-000", runtimeType: "moss-pickup",
+      x: 960, y: 1000, width: 340, height: 351,
+      anchorX: 0.41, anchorY: 0.95,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "moss-lantern-walk") {
+    return {
+      id: nextId, assetId: "moss-lantern-walk-000", runtimeType: "moss-lantern-walk",
+      x: 960, y: 1000, width: 276, height: 349,
+      anchorX: 0.49, anchorY: 0.95,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "mechanical-frog-tamer") {
+    return {
+      id: nextId, assetId: "mechanical-frog-tamer-000", runtimeType: "mechanical-frog-tamer",
+      x: 960, y: 1000, width: 181, height: 298,
+      anchorX: 0.5, anchorY: 0.945,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "mecha-frog-wave") {
+    return {
+      id: nextId, assetId: "mecha-frog-wave-000", runtimeType: "mecha-frog-wave",
+      x: 960, y: 1000, width: 195, height: 137,
+      anchorX: 0.5, anchorY: 0.99,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "mecha-frog-look-up") {
+    return {
+      id: nextId, assetId: "mecha-frog-look-up-000", runtimeType: "mecha-frog-look-up",
+      x: 960, y: 1000, width: 136, height: 183,
+      anchorX: 0.5, anchorY: 0.99,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "vesper-idle") {
+    return {
+      id: nextId, assetId: "vesper-idle-000", runtimeType: "vesper-idle",
+      x: 960, y: 1000, width: 224, height: 390,
+      anchorX: 0.38, anchorY: 0.975,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "creation-machine") {
+    return {
+      id: nextId, assetId: "creation-machine-000", runtimeType: "creation-machine",
+      x: 960, y: 1000, width: 316, height: 630,
+      anchorX: 0.5, anchorY: 0.997,
+      layer: "environmentLayer", zIndex: 3,
+    };
+  }
+  if (preset === "willow-tree") {
+    return {
+      id: nextId, assetId: "willow-tree-000", runtimeType: "willow-tree",
+      x: 960, y: 1000, width: 400, height: 369,
+      anchorX: 0.48, anchorY: 0.99,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "raven") {
+    return {
+      id: nextId, assetId: "raven-000", runtimeType: "raven",
+      // Wide enough for the spread wings; the resting bird takes the middle.
+      x: 960, y: 1000, width: 222, height: 94,
+      anchorX: 0.5, anchorY: 0.913,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "mecha-frog-crouch") {
+    return {
+      id: nextId, assetId: "mecha-frog-crouch-000", runtimeType: "mecha-frog-crouch",
+      x: 960, y: 1000, width: 199, height: 137,
+      anchorX: 0.5, anchorY: 0.98,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "frog-idle") {
+    return {
+      id: nextId, assetId: "frog-idle-000", runtimeType: "frog-idle",
+      // Sized so the frog matches the one in the frog-jump preset.
+      x: 960, y: 1000, width: 96, height: 75,
+      anchorX: 0.5, anchorY: 0.97,
+      layer: "environmentLayer", zIndex: 2,
+    };
+  }
+  if (preset === "frog-jump") {
+    return {
+      id: nextId, assetId: "frog-jump-000", runtimeType: "frog-jump",
+      x: 960, y: 1000, width: 160, height: 150,
+      // The frames have empty space below the frog; this anchor sits on its feet.
+      anchorX: 0.49, anchorY: 0.73,
       layer: "environmentLayer", zIndex: 2,
     };
   }

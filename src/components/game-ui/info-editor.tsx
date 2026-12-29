@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
+import { ImagePicker } from "@/components/game-ui/image-picker";
 import { INFO_MODAL_STAGE_ORDER } from "@/lib/game/builder-constants";
 import type {
   SceneInfoModalConfig,
@@ -10,9 +11,6 @@ import type {
   LayoutSpriteSnapshot,
 } from "@/lib/game/types";
 
-const CUSTOM_INFO_IMAGE_VALUE = "__custom_upload__";
-const NONE_INFO_IMAGE_VALUE = "__none__";
-const NONE_COLLECTIBLE_VALUE = "__none__";
 type EditorTab = "content" | "itemUse";
 
 type Props = {
@@ -20,6 +18,7 @@ type Props = {
   interaction: SceneSpriteInteractionConfig | null | undefined;
   selectedSpriteId: string | null;
   allLayoutSprites?: LayoutSpriteSnapshot[];
+  getSpriteThumbnail: (spriteId: string) => string | undefined;
   selectedInfoEditorStage: SceneInfoModalStageId;
   selectedInfoEditorStageConfig: Partial<SceneInfoModalStageConfig>;
   layoutInfoImageOptions: string[];
@@ -38,6 +37,7 @@ export function InfoEditor({
   interaction,
   selectedSpriteId,
   allLayoutSprites = [],
+  getSpriteThumbnail,
   selectedInfoEditorStage,
   selectedInfoEditorStageConfig,
   layoutInfoImageOptions,
@@ -56,6 +56,8 @@ export function InfoEditor({
 
   const hasCollectible = Boolean(interaction?.infoModal?.final?.collectibleSrc);
   const targetOptions = allLayoutSprites.filter((s) => s.id !== selectedSpriteId);
+  const getSpriteName = (id: string) =>
+    targetOptions.find((s) => s.id === id)?.interaction?.infoTitle ?? id;
 
   return (
     <div className="layout-info-editor-backdrop" onClick={onClose}>
@@ -94,25 +96,16 @@ export function InfoEditor({
               Final stage&apos;de collect edilen item seçiliyken hangi objeye tıklanınca ne olsun?
             </p>
 
-            <label className="layout-panel__field">
-              <span className="layout-panel__label">Target Object</span>
-              <select
-                className="layout-panel__select"
-                value={interaction?.collectTargetObjectId ?? NONE_COLLECTIBLE_VALUE}
-                onChange={(e) =>
-                  onInteractionUpdate({
-                    collectTargetObjectId: e.target.value === NONE_COLLECTIBLE_VALUE ? undefined : e.target.value,
-                  })
-                }
-              >
-                <option value={NONE_COLLECTIBLE_VALUE}>None</option>
-                {targetOptions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.interaction?.infoTitle ?? s.id}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <ImagePicker
+              key={`target-${selectedSpriteId}`}
+              label="Target Object"
+              value={interaction?.collectTargetObjectId}
+              options={targetOptions.map((s) => s.id)}
+              emptyLabel="None"
+              getPreview={getSpriteThumbnail}
+              getName={getSpriteName}
+              onChange={(id) => onInteractionUpdate({ collectTargetObjectId: id })}
+            />
 
             {interaction?.collectTargetObjectId ? (
               <>
@@ -145,26 +138,14 @@ export function InfoEditor({
 
                 {(interaction?.collectTargetAction ?? "openModal") === "giveCollectible" ? (
                   <>
-                    <label className="layout-panel__field">
-                      <span className="layout-panel__label">Reward Image</span>
-                      <select
-                        className="layout-panel__select"
-                        value={interaction?.collectTargetCollectibleSrc ?? NONE_COLLECTIBLE_VALUE}
-                        onChange={(e) =>
-                          onInteractionUpdate({
-                            collectTargetCollectibleSrc:
-                              e.target.value === NONE_COLLECTIBLE_VALUE ? undefined : e.target.value,
-                          })
-                        }
-                      >
-                        <option value={NONE_COLLECTIBLE_VALUE}>Select image...</option>
-                        {layoutInfoImageOptions.map((src) => (
-                          <option key={src} value={src}>
-                            {src.split("/").pop()}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <ImagePicker
+                      key={`reward-${selectedSpriteId}-${selectedInfoEditorStage}`}
+                      label="Reward Image"
+                      value={interaction?.collectTargetCollectibleSrc}
+                      options={layoutInfoImageOptions}
+                      emptyLabel="Select image..."
+                      onChange={(src) => onInteractionUpdate({ collectTargetCollectibleSrc: src })}
+                    />
 
                     <label className="layout-panel__field">
                       <span className="layout-panel__label">Reward Label</span>
@@ -185,25 +166,16 @@ export function InfoEditor({
                       Bu reward item başka bir objeyle de kullanılabilir:
                     </p>
 
-                    <label className="layout-panel__field">
-                      <span className="layout-panel__label">Reward → Target Object</span>
-                      <select
-                        className="layout-panel__select"
-                        value={interaction?.rewardTargetObjectId ?? NONE_COLLECTIBLE_VALUE}
-                        onChange={(e) =>
-                          onInteractionUpdate({
-                            rewardTargetObjectId: e.target.value === NONE_COLLECTIBLE_VALUE ? undefined : e.target.value,
-                          })
-                        }
-                      >
-                        <option value={NONE_COLLECTIBLE_VALUE}>None</option>
-                        {targetOptions.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.interaction?.infoTitle ?? s.id}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <ImagePicker
+                      key={`reward-target-${selectedSpriteId}`}
+                      label="Reward → Target Object"
+                      value={interaction?.rewardTargetObjectId}
+                      options={targetOptions.map((s) => s.id)}
+                      emptyLabel="None"
+                      getPreview={getSpriteThumbnail}
+                      getName={getSpriteName}
+                      onChange={(id) => onInteractionUpdate({ rewardTargetObjectId: id })}
+                    />
 
                     {interaction?.rewardTargetObjectId ? (
                       <>
@@ -285,66 +257,24 @@ export function InfoEditor({
               />
             </label>
 
-            <label className="layout-panel__field">
-              <span className="layout-panel__label">Image</span>
-              <select
-                className="layout-panel__select"
-                value={
-                  selectedInfoEditorStageConfig.imageSrc
-                    ? layoutInfoImageOptions.includes(selectedInfoEditorStageConfig.imageSrc)
-                      ? selectedInfoEditorStageConfig.imageSrc
-                      : CUSTOM_INFO_IMAGE_VALUE
-                    : NONE_INFO_IMAGE_VALUE
-                }
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === NONE_INFO_IMAGE_VALUE) {
-                    onStageUpdate(selectedInfoEditorStage, { imageSrc: undefined });
-                  } else if (v !== CUSTOM_INFO_IMAGE_VALUE) {
-                    onStageUpdate(selectedInfoEditorStage, { imageSrc: v });
-                  }
-                }}
-              >
-                <option value={NONE_INFO_IMAGE_VALUE}>No image</option>
-                {layoutInfoImageOptions.map((src) => (
-                  <option key={src} value={src}>{src}</option>
-                ))}
-                {selectedInfoEditorStageConfig.imageSrc &&
-                  !layoutInfoImageOptions.includes(selectedInfoEditorStageConfig.imageSrc) ? (
-                  <option value={CUSTOM_INFO_IMAGE_VALUE}>{selectedInfoEditorStageConfig.imageSrc}</option>
-                ) : null}
-                <option value={CUSTOM_INFO_IMAGE_VALUE}>Upload new image...</option>
-              </select>
-            </label>
+            <ImagePicker
+              key={`image-${selectedSpriteId}-${selectedInfoEditorStage}`}
+              label="Image"
+              value={selectedInfoEditorStageConfig.imageSrc}
+              options={layoutInfoImageOptions}
+              emptyLabel="No image"
+              onChange={(src) => onStageUpdate(selectedInfoEditorStage, { imageSrc: src })}
+            />
 
             {selectedInfoEditorStage === "normal" ? (
-              <label className="layout-panel__field">
-                <span className="layout-panel__label">Second Image</span>
-                <select
-                  className="layout-panel__select"
-                  value={
-                    selectedInfoEditorStageConfig.secondImageSrc
-                      ? layoutInfoImageOptions.includes(selectedInfoEditorStageConfig.secondImageSrc)
-                        ? selectedInfoEditorStageConfig.secondImageSrc
-                        : CUSTOM_INFO_IMAGE_VALUE
-                      : NONE_INFO_IMAGE_VALUE
-                  }
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v === NONE_INFO_IMAGE_VALUE) {
-                      onStageUpdate("normal", { secondImageSrc: undefined });
-                    } else if (v !== CUSTOM_INFO_IMAGE_VALUE) {
-                      onStageUpdate("normal", { secondImageSrc: v });
-                    }
-                  }}
-                >
-                  <option value={NONE_INFO_IMAGE_VALUE}>No second image</option>
-                  {layoutInfoImageOptions.map((src) => (
-                    <option key={`second-${src}`} value={src}>{src}</option>
-                  ))}
-                  <option value={CUSTOM_INFO_IMAGE_VALUE}>Upload new image...</option>
-                </select>
-              </label>
+              <ImagePicker
+                key={`second-${selectedSpriteId}-${selectedInfoEditorStage}`}
+                label="Second Image"
+                value={selectedInfoEditorStageConfig.secondImageSrc}
+                options={layoutInfoImageOptions}
+                emptyLabel="No second image"
+                onChange={(src) => onStageUpdate("normal", { secondImageSrc: src })}
+              />
             ) : null}
 
             <label className="layout-panel__field">
@@ -399,6 +329,7 @@ export function InfoEditor({
                     }
                     placeholder="Expected answer"
                   />
+                  <span className="layout-info-editor__hint">Exactly four digits (e.g. 1987) shows a wheel lock.</span>
                 </label>
               </>
             ) : null}
@@ -408,28 +339,14 @@ export function InfoEditor({
                 <div className="layout-info-editor__divider" />
                 <p className="layout-info-editor__section-label">Collectible Item</p>
 
-                <label className="layout-panel__field">
-                  <span className="layout-panel__label">Collectible Image</span>
-                  <select
-                    className="layout-panel__select"
-                    value={selectedInfoEditorStageConfig.collectibleSrc ?? NONE_COLLECTIBLE_VALUE}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      onStageUpdate("final", { collectibleSrc: v === NONE_COLLECTIBLE_VALUE ? undefined : v });
-                    }}
-                  >
-                    <option value={NONE_COLLECTIBLE_VALUE}>No collectible</option>
-                    {layoutInfoImageOptions.map((src) => (
-                      <option key={`collectible-${src}`} value={src}>{src}</option>
-                    ))}
-                    {selectedInfoEditorStageConfig.collectibleSrc &&
-                      !layoutInfoImageOptions.includes(selectedInfoEditorStageConfig.collectibleSrc) ? (
-                      <option value={selectedInfoEditorStageConfig.collectibleSrc}>
-                        {selectedInfoEditorStageConfig.collectibleSrc}
-                      </option>
-                    ) : null}
-                  </select>
-                </label>
+                <ImagePicker
+                  key={`collectible-${selectedSpriteId}-${selectedInfoEditorStage}`}
+                  label="Collectible Image"
+                  value={selectedInfoEditorStageConfig.collectibleSrc}
+                  options={layoutInfoImageOptions}
+                  emptyLabel="No collectible"
+                  onChange={(src) => onStageUpdate("final", { collectibleSrc: src })}
+                />
 
                 <label className="layout-panel__field">
                   <span className="layout-panel__label">Upload Collectible</span>
@@ -457,33 +374,17 @@ export function InfoEditor({
                   />
                 </label>
 
-                <label className="layout-panel__field">
-                  <span className="layout-panel__label">Finish Image</span>
-                  <select
-                    className="layout-panel__select"
-                    value={selectedInfoEditorStageConfig.collectibleFinishImageSrc ?? NONE_COLLECTIBLE_VALUE}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      onStageUpdate("final", {
-                        collectibleFinishImageSrc: v === NONE_COLLECTIBLE_VALUE ? undefined : v,
-                      });
-                    }}
-                  >
-                    <option value={NONE_COLLECTIBLE_VALUE}>No finish image</option>
-                    {layoutInfoImageOptions.map((src) => (
-                      <option key={`finish-${src}`} value={src}>{src}</option>
-                    ))}
-                    {selectedInfoEditorStageConfig.collectibleFinishImageSrc &&
-                      !layoutInfoImageOptions.includes(selectedInfoEditorStageConfig.collectibleFinishImageSrc) ? (
-                      <option value={selectedInfoEditorStageConfig.collectibleFinishImageSrc}>
-                        {selectedInfoEditorStageConfig.collectibleFinishImageSrc}
-                      </option>
-                    ) : null}
-                  </select>
-                  <span className="layout-info-editor__hint">
-                    Collect edildikten sonra gösterilecek görsel
-                  </span>
-                </label>
+                <ImagePicker
+                  key={`finish-${selectedSpriteId}-${selectedInfoEditorStage}`}
+                  label="Finish Image"
+                  value={selectedInfoEditorStageConfig.collectibleFinishImageSrc}
+                  options={layoutInfoImageOptions}
+                  emptyLabel="No finish image"
+                  onChange={(src) => onStageUpdate("final", { collectibleFinishImageSrc: src })}
+                />
+                <span className="layout-info-editor__hint">
+                  Collect edildikten sonra gösterilecek görsel
+                </span>
               </>
             ) : null}
           </div>

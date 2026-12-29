@@ -78,7 +78,23 @@ export type SceneAssetId =
   | "character"
   | "cat"
   | "typingGently"
-  | "webflowTyping";
+  | "webflowTyping"
+  | "frog-jump-000"
+  | "frog-idle-000"
+  | "copper-idle-000"
+  | "moss-idle-000"
+  | "moss-walk-000"
+  | "moss-pickup-000"
+  | "moss-lantern-walk-000"
+  | "mechanical-frog-tamer-000"
+  | "mecha-frog-wave-000"
+  | "mecha-frog-look-up-000"
+  | "mecha-frog-crouch-000"
+  | "raven-000"
+  | "willow-tree-000"
+  | "vesper-idle-000"
+  | "creation-machine-000"
+  | "characterV2";
 
 export type SceneActionIconKind = "info" | "collect";
 
@@ -101,6 +117,9 @@ export type SceneInfoModalStageConfig = {
 };
 
 export type SceneInfoModalConfig = {
+  direct?: boolean;         // a click opens the window straight away, without the icon menu
+  solvedBy?: string;        // once this conversation is passed, `solved` replaces the normal view
+  solved?: SceneInfoModalStageConfig;
   normal?: SceneInfoModalStageConfig;
   updated?: SceneInfoModalStageConfig;
   final?: SceneInfoModalStageConfig;
@@ -138,6 +157,8 @@ export type SceneSpriteVisualConfig = {
   brightness?: number;
   contrast?: number;
   waterRipple?: boolean;
+  waterRippleStrength?: number;
+  blur?: number;
 };
 
 export type SceneSpriteLightConfig = {
@@ -191,6 +212,69 @@ export type InteractionSlot = {
   revealsSpriteId?: string;
 };
 
+// "When this happens, move that sprite while it plays another animation."
+export type SceneMoveActionConfig = {
+  trigger: "click" | "item";
+  itemId?: string;          // registry item, when trigger is "item"
+  targetSpriteId?: string;  // defaults to the sprite that was clicked
+  animation?: string;       // animated preset played while moving
+  dx: number;
+  dy: number;
+  durationMs: number;
+  endBehavior: "stay" | "return" | "hide";
+  flip?: boolean;
+  freeze?: boolean;         // hold the last frame of the animation instead of playing it
+  jumpHeight?: number;      // arc height in px; 0 slides along the ground
+  hops?: number;            // number of jumps the distance is split into
+};
+
+// A cutscene: several objects move one after another, one step at a time.
+export type SceneSequenceStep = {
+  spriteId: string;
+  animation?: string;       // animated preset played during the step
+  dx: number;               // moves from wherever the previous step left the object
+  dy: number;
+  durationMs: number;
+  faceLeft?: boolean;
+  freeze?: boolean;         // hold the last frame of the animation, e.g. after picking something up
+  after: "stay" | "hide";
+};
+
+export type SceneSequenceConfig = {
+  trigger: "click" | "item" | "dialogue";
+  itemId?: string;          // registry item, when trigger is "item"
+  dialogueId?: string;      // conversation that must be passed, when trigger is "dialogue"
+  steps: SceneSequenceStep[];
+};
+
+// "When this happens, go to another scene or reveal an object."
+export type SceneDialogueConfig = {
+  trigger: "click" | "item";
+  itemId?: string;          // registry item, when trigger is "item"
+} & SceneDialogueStep & {
+  then?: SceneDialogueStep[]; // conversations that follow, one per visit
+  // Once the story is over (that conversation is passed), only these last words are said.
+  final?: { dialogueId: string; after: string };
+};
+
+export type SceneDialogueStep = {
+  dialogueId: string;
+  requires?: string[];      // dialogue ids (or "seen:<sprite id>") needed first
+  itemId?: string;          // this conversation only starts when that item is used
+  showSpriteId?: string;    // hidden object to show once this one is passed
+};
+
+export type SceneCompleteActionConfig = {
+  trigger: "click" | "item" | "slots" | "game" | "move" | "dialogue";
+  itemId?: string;          // registry item, when trigger is "item"
+  action: "scene" | "reveal";
+  sceneId?: string;         // builder scene to open
+  targetSpriteId?: string;  // hidden sprite to show
+  delayMs?: number;
+  afterDialogueId?: string; // only works once this conversation has been finished
+  lockedMessage?: string;   // what the character says before that
+};
+
 export type SceneSpriteInteractionConfig = {
   clickable?: boolean;
   hasInfo?: boolean;
@@ -226,6 +310,10 @@ export type SceneSpriteInteractionConfig = {
   clickAnimateFrames?: string[];
   clickAnimateFrameMs?: number;
   animTriggerItemId?: string; // registry item id that also triggers the click animation
+  moveAction?: SceneMoveActionConfig;
+  onComplete?: SceneCompleteActionConfig;
+  dialogue?: SceneDialogueConfig;
+  sequence?: SceneSequenceConfig;
   hasYesNo?: boolean;
   yesNoQuestion?: string;
   yesNoYesAction?: "contact-form" | "go-to-scene";
@@ -282,6 +370,7 @@ export type SceneRuntimeSpriteType =
   | "cat"
   | "light"
   | "smoke"
+  | "hotspot" // invisible clickable area (doors, painted-on objects)
   | "wind-turbine"
   | "statue"
   | "working-desk"
@@ -293,7 +382,22 @@ export type SceneRuntimeSpriteType =
   | "dont-change-the-ima"
   | "the-hands-emerge-fro"
   | "typing-gently"
-  | "webflow-typing";
+  | "webflow-typing"
+  | "frog-jump"
+  | "frog-idle"
+  | "copper-idle"
+  | "moss-idle"
+  | "moss-walk"
+  | "moss-pickup"
+  | "moss-lantern-walk"
+  | "mechanical-frog-tamer"
+  | "mecha-frog-wave"
+  | "mecha-frog-look-up"
+  | "mecha-frog-crouch"
+  | "raven"
+  | "willow-tree"
+  | "vesper-idle"
+  | "creation-machine";
 
 export type SceneSpriteConfig = {
   id: string;
@@ -323,13 +427,31 @@ export type SceneSpriteConfig = {
   shadow?: SceneSpriteProjectionShadowConfig;
   smokeControls?: SceneSpriteRuntimeSmokeConfig;
   initiallyHidden?: boolean;
+  flipX?: boolean; // drawn mirrored
   animSpeed?: number;
   animStopFrame?: number;
   animClickFrame?: number;
   animControlEnabled?: boolean;
 };
 
-export type SceneSpriteRuntimeSmokeConfig = {
+export type SceneSmokeAppearance = {
+  color?: string; // #rrggbb at birth
+  colorEnd?: string; // #rrggbb at end of life
+  blendMode?: string; // one of SMOKE_BLEND_MODES
+  puffCount?: number;
+  size?: number;
+  growth?: number;
+  width?: number;
+  softness?: number;
+  spread?: number;
+  wind?: number;
+  sway?: number;
+  spin?: number;
+  fadeIn?: number;
+  fadeOut?: number;
+};
+
+export type SceneSpriteRuntimeSmokeConfig = SceneSmokeAppearance & {
   density?: number;
   drift?: number;
   rise?: number;
@@ -365,13 +487,14 @@ export type LayoutSpriteSnapshot = {
   shadow?: SceneSpriteProjectionShadowConfig;
   smokeControls?: SceneSpriteRuntimeSmokeConfig;
   initiallyHidden?: boolean;
+  flipX?: boolean; // drawn mirrored
   animSpeed?: number;
   animStopFrame?: number;
   animClickFrame?: number;
   animControlEnabled?: boolean;
 };
 
-export type SceneThreeSmokeControls = {
+export type SceneThreeSmokeControls = SceneSmokeAppearance & {
   x: number;
   y: number;
   scale: number;

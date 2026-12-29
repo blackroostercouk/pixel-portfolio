@@ -1,5 +1,6 @@
 "use client";
 
+import { DigitLock, isDigitLockAnswer } from "@/components/game-ui/digit-lock";
 import type { SceneInfoModalStageConfig, SceneInfoModalStageId } from "@/lib/game/types";
 import type { ActiveLayoutInfoModal } from "@/lib/game/hooks/use-info-modal";
 
@@ -96,13 +97,17 @@ export function LayoutInfoModal({
 
             {activeLayoutInfoStage.inputEnabled ? (
               <div className="layout-runtime-input info-window-modal__input">
-                <input
-                  className="layout-runtime-input__field"
-                  type="text"
-                  value={activeLayoutInfoInputValue}
-                  onChange={(e) => onInputChange(e.target.value)}
-                  placeholder={activeLayoutInfoStage.inputPlaceholder ?? "Type your answer..."}
-                />
+                {isDigitLockAnswer(activeLayoutInfoStage.correctAnswer) ? (
+                  <DigitLock value={activeLayoutInfoInputValue} onChange={onInputChange} />
+                ) : (
+                  <input
+                    className="layout-runtime-input__field"
+                    type="text"
+                    value={activeLayoutInfoInputValue}
+                    onChange={(e) => onInputChange(e.target.value)}
+                    placeholder={activeLayoutInfoStage.inputPlaceholder ?? "Type your answer..."}
+                  />
+                )}
                 <button
                   type="button"
                   className="layout-runtime-input__submit font-pixel"
@@ -211,13 +216,17 @@ export function LayoutInfoModal({
 
             {activeLayoutInfoStage.inputEnabled ? (
               <div className="layout-runtime-input">
-                <input
-                  className="layout-runtime-input__field"
-                  type="text"
-                  value={activeLayoutInfoInputValue}
-                  onChange={(e) => onInputChange(e.target.value)}
-                  placeholder={activeLayoutInfoStage.inputPlaceholder ?? "Type your answer..."}
-                />
+                {isDigitLockAnswer(activeLayoutInfoStage.correctAnswer) ? (
+                  <DigitLock value={activeLayoutInfoInputValue} onChange={onInputChange} />
+                ) : (
+                  <input
+                    className="layout-runtime-input__field"
+                    type="text"
+                    value={activeLayoutInfoInputValue}
+                    onChange={(e) => onInputChange(e.target.value)}
+                    placeholder={activeLayoutInfoStage.inputPlaceholder ?? "Type your answer..."}
+                  />
+                )}
                 <button
                   type="button"
                   className="layout-runtime-input__submit font-pixel"

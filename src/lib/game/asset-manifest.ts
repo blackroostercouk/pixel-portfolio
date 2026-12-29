@@ -153,6 +153,24 @@ const characterSlightlyTAssets = Array.from({ length: 36 }, (_, index) => {
   };
 });
 
+const characterV2IdleAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+
+  return {
+    alias: `character-v2-idle-${frameNumber}`,
+    src: `/assets/scene/character-v2-idle/frame_${frameNumber}.webp`,
+  };
+});
+
+const characterV2WalkAssets = Array.from({ length: 36 }, (_, index) => {
+  const frameNumber = index.toString().padStart(3, "0");
+
+  return {
+    alias: `character-v2-walk-${frameNumber}`,
+    src: `/assets/scene/character-v2-walk/frame_${frameNumber}.webp`,
+  };
+});
+
 const webflowTypingAssets = Array.from({ length: 36 }, (_, index) => {
   const frameNumber = index.toString().padStart(3, "0");
   return {
@@ -263,6 +281,23 @@ export const sceneAssetsManifest: AssetsManifest = {
         { alias: "theHandsEmergeFro", src: "/assets/scene/the-hands-emerge-fro/frame_000.webp" },
         { alias: "typingGently", src: "/assets/scene/typing-gently/frame_000.webp" },
         { alias: "webflowTyping", src: "/assets/scene/webflow-typing/frame_000.webp" },
+        // Spritesheet: loading it registers the frog-jump-000..035 textures.
+        { alias: "frogJumpSheet", src: "/assets/scene/frog-jump/frog-jump.json" },
+        { alias: "frogIdleSheet", src: "/assets/scene/frog-idle/frog-idle.json" },
+        { alias: "copperIdleSheet", src: "/assets/scene/copper-idle/copper-idle.json" },
+        { alias: "mossIdleSheet", src: "/assets/scene/moss-idle/moss-idle.json" },
+        { alias: "mossWalkSheet", src: "/assets/scene/moss-walk/moss-walk.json" },
+        { alias: "mossPickupSheet", src: "/assets/scene/moss-pickup/moss-pickup.json" },
+        { alias: "mossLanternWalkSheet", src: "/assets/scene/moss-lantern-walk/moss-lantern-walk.json" },
+        { alias: "mechanicalFrogTamerSheet", src: "/assets/scene/mechanical-frog-tamer/mechanical-frog-tamer.json" },
+        { alias: "mechaFrogWaveSheet", src: "/assets/scene/mecha-frog-wave/mecha-frog-wave.json" },
+        { alias: "mechaFrogLookUpSheet", src: "/assets/scene/mecha-frog-look-up/mecha-frog-look-up.json" },
+        { alias: "ravenSheet", src: "/assets/scene/raven/raven.json" },
+        { alias: "vesperIdleSheet", src: "/assets/scene/vesper-idle/vesper-idle.json" },
+        { alias: "creationMachineSheet", src: "/assets/scene/creation-machine/creation-machine.json" },
+        { alias: "willowTreeSheet", src: "/assets/scene/willow-tree/willow-tree.json" },
+        { alias: "mechaFrogCrouchSheet", src: "/assets/scene/mecha-frog-crouch/mecha-frog-crouch.json" },
+        { alias: "characterV2", src: "/assets/scene/character-v2-idle/frame_000.webp" },
         ...characterIdleAssets,
         ...characterCloseLaptopAssets,
         ...catIdleAssets,
@@ -284,6 +319,8 @@ export const sceneAssetsManifest: AssetsManifest = {
         ...theHandsEmergeFroAssets,
         ...typingGentlyAssets,
         ...webflowTypingAssets,
+        ...characterV2IdleAssets,
+        ...characterV2WalkAssets,
       ],
     },
   ],

@@ -15,6 +15,14 @@ export class SpriteAnimator {
     this.targetHeight = sprite.height;
   }
 
+  get currentClip() {
+    return this.activeClip;
+  }
+
+  get size() {
+    return { width: this.targetWidth, height: this.targetHeight };
+  }
+
   setSize(width: number, height: number) {
     this.targetWidth = width;
     this.targetHeight = height;

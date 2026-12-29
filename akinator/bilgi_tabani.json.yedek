@@ -1,0 +1,160 @@
+{
+  "sorular": {
+    "canli": "Canlı bir varlık mı?",
+    "evde": "Genellikle evin içinde bulunur mu?",
+    "ucar": "Uçabilir mi?",
+    "elektrik": "Elektrikle veya pille çalışır mı?",
+    "ulasim": "Ulaşım aracı olarak kullanılır mı?",
+    "buyuk": "Yetişkin bir insandan daha büyük mü?",
+    "su": "Suda yaşar veya suda mı kullanılır?",
+    "ozel_1": "Canlı mı?"
+  },
+  "objeler": {
+    "Kedi": {
+      "canli": 1.0,
+      "evde": 1.0,
+      "ucar": 0.0,
+      "elektrik": 0.0,
+      "ulasim": 0.0,
+      "buyuk": 0.0,
+      "su": 0.0,
+      "ozel_1": 0.0
+    },
+    "Japon balığı": {
+      "canli": 1.0,
+      "evde": 1.0,
+      "ucar": 0.0,
+      "elektrik": 0.0,
+      "ulasim": 0.0,
+      "buyuk": 0.0,
+      "su": 1.0
+    },
+    "Fil": {
+      "canli": 1.0,
+      "evde": 0.0,
+      "ucar": 0.0,
+      "elektrik": 0.0,
+      "ulasim": 0.0,
+      "buyuk": 1.0,
+      "su": 0.0
+    },
+    "At": {
+      "canli": 1.0,
+      "evde": 0.0,
+      "ucar": 0.0,
+      "elektrik": 0.0,
+      "ulasim": 1.0,
+      "buyuk": 1.0,
+      "su": 0.0
+    },
+    "Kartal": {
+      "canli": 1.0,
+      "evde": 0.0,
+      "ucar": 1.0,
+      "elektrik": 0.0,
+      "ulasim": 0.0,
+      "buyuk": 0.0,
+      "su": 0.0
+    },
+    "Penguen": {
+      "canli": 1.0,
+      "evde": 0.0,
+      "ucar": 0.0,
+      "elektrik": 0.0,
+      "ulasim": 0.0,
+      "buyuk": 0.0,
+      "su": 1.0
+    },
+    "Köpek balığı": {
+      "canli": 1.0,
+      "evde": 0.0,
+      "ucar": 0.0,
+      "elektrik": 0.0,
+      "ulasim": 0.0,
+      "buyuk": 1.0,
+      "su": 1.0
+    },
+    "Araba": {
+      "canli": 0.0,
+      "evde": 0.0,
+      "ucar": 0.0,
+      "elektrik": 0.5,
+      "ulasim": 1.0,
+      "buyuk": 1.0,
+      "su": 0.0
+    },
+    "Bisiklet": {
+      "canli": 0.0,
+      "evde": 0.5,
+      "ucar": 0.0,
+      "elektrik": 0.0,
+      "ulasim": 1.0,
+      "buyuk": 0.0,
+      "su": 0.0
+    },
+    "Uçak": {
+      "canli": 0.0,
+      "evde": 0.0,
+      "ucar": 1.0,
+      "elektrik": 0.5,
+      "ulasim": 1.0,
+      "buyuk": 1.0,
+      "su": 0.0
+    },
+    "Gemi": {
+      "canli": 0.0,
+      "evde": 0.0,
+      "ucar": 0.0,
+      "elektrik": 0.5,
+      "ulasim": 1.0,
+      "buyuk": 1.0,
+      "su": 1.0
+    },
+    "Drone": {
+      "canli": 0.0,
+      "evde": 0.5,
+      "ucar": 1.0,
+      "elektrik": 1.0,
+      "ulasim": 0.0,
+      "buyuk": 0.0,
+      "su": 0.0
+    },
+    "Buzdolabı": {
+      "canli": 0.0,
+      "evde": 1.0,
+      "ucar": 0.0,
+      "elektrik": 1.0,
+      "ulasim": 0.0,
+      "buyuk": 0.5,
+      "su": 0.0
+    },
+    "Televizyon": {
+      "canli": 0.0,
+      "evde": 1.0,
+      "ucar": 0.0,
+      "elektrik": 1.0,
+      "ulasim": 0.0,
+      "buyuk": 0.0,
+      "su": 0.0
+    },
+    "Kitap": {
+      "canli": 0.0,
+      "evde": 1.0,
+      "ucar": 0.0,
+      "elektrik": 0.0,
+      "ulasim": 0.0,
+      "buyuk": 0.0,
+      "su": 0.0
+    },
+    "Ayakkabı": {
+      "buyuk": 0.0,
+      "canli": 0.0,
+      "elektrik": 0.0,
+      "ulasim": 0.5,
+      "evde": 1.0,
+      "su": 0.0,
+      "ucar": 0.0,
+      "ozel_1": 0.0
+    }
+  }
+}

@@ -92,7 +92,7 @@ export class DitherFilter extends Filter {
         ditherUniforms: {
           uResolution: { value: [1920, 1080], type: "vec2<f32>" },
           uPaletteLevels: { value: 8, type: "f32" },
-          uDitherStrength: { value: 0.48, type: "f32" },
+          uDitherStrength: { value: 0.6, type: "f32" },
           uPixelSize: { value: 2, type: "f32" },
           uColorMix: { value: 0.5, type: "f32" },
         },

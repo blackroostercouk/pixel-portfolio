@@ -1,5 +1,6 @@
 "use client";
 
+import { RAIN_SLIDER_DEFAULTS, toRainLayerPatch, type RainLayerSettings } from "@/lib/game/effects/rain-config";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Directions, Expand, Grid3x3, Logout, Volume, Volume3 } from "pixelarticons/react";
 import Link from "@tiptap/extension-link";
@@ -13,6 +14,7 @@ import { useCursorFollow } from "@/lib/game/hooks/use-cursor-follow";
 import { useInventoryAnimations } from "@/lib/game/hooks/use-inventory-animations";
 import { useInfoModal } from "@/lib/game/hooks/use-info-modal";
 import { useSceneLayoutEditor } from "@/lib/game/hooks/use-scene-layout-editor";
+import { DEFAULT_VIGNETTE_STRENGTH } from "@/lib/game/hooks/use-scene-layout-editor";
 import { LayoutPanel } from "@/components/game-ui/layout-panel";
 import { LayoutInfoModal } from "@/components/game-ui/layout-info-modal";
 import { InfoEditor } from "@/components/game-ui/info-editor";
@@ -28,6 +30,16 @@ import { useAuth } from "@/lib/auth/use-auth";
 import { ItemInfoModal } from "@/components/game-ui/item-info-modal";
 import { SceneMapOverlay } from "@/components/game-ui/scene-map-overlay";
 import { YesNoModal } from "@/components/game-ui/yes-no-modal";
+import { DialogueBox } from "@/components/game-ui/dialogue-box";
+import {
+  type Dialogue,
+  isPassed,
+  loadDialogue,
+  loadDialogueProgress,
+  DIALOGUE_ITEMS_KEY,
+  pickStep,
+  saveDialogueProgress,
+} from "@/lib/game/dialogue";
 import { sceneRegistry } from "@/lib/game/scene-registry";
 import {
   BUILDER_SCENE_SELECT_PREFIX,
@@ -36,6 +48,8 @@ import {
 } from "@/lib/game/builder-constants";
 import { pickRotatingMessage } from "@/lib/game/layout-utils";
 import type {
+  SceneCompleteActionConfig,
+  SceneDialogueStep,
   SceneInfoModalConfig,
   SceneDrawerConfig,
   SceneInfoModalStageId,
@@ -79,6 +93,9 @@ export function PixelScene() {
   const auth = useAuth();
 
   const [isReady, setIsReady] = useState(false);
+  // Counts finished scene builds. A cached scene can rebuild so fast that `isReady`
+  // goes false and back to true in one render, so effects would not see it change.
+  const [sceneBuild, setSceneBuild] = useState(0);
   const [loadProgress, setLoadProgress] = useState(0);
   const [isRainEnabled, setIsRainEnabled] = useState(true);
   const isRainEnabledRef = useRef(true);
@@ -116,6 +133,7 @@ export function PixelScene() {
   const [isUploadingInfoImage, setIsUploadingInfoImage] = useState(false);
   const [isUploadingCollectibleImage, setIsUploadingCollectibleImage] = useState(false);
   const [isUploadingCollectIcon, setIsUploadingCollectIcon] = useState(false);
+  const [activeDialogue, setActiveDialogue] = useState<Dialogue | null>(null);
   const [activeYesNoSpriteId, setActiveYesNoSpriteId] = useState<string | null>(null);
 
   const currentScene = sceneRegistry[game.state.currentSceneId];
@@ -132,6 +150,113 @@ export function PixelScene() {
   const { registerInventoryItemRef } = useInventoryAnimations(game.inventoryItems);
   const infoModal = useInfoModal({ onCollect: game.addDynamicInventoryItem });
   const layout = useSceneLayoutEditor(currentScene.id, controllerRef);
+
+  // Runs a sprite's "On Complete" action. The controller's callbacks are created
+  // once, so they reach the latest version through this ref.
+  const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const runCompleteActionRef = useRef<
+    (spriteId: string, trigger: SceneCompleteActionConfig["trigger"], itemId?: string) => boolean
+  >(() => false);
+  runCompleteActionRef.current = (spriteId, trigger, itemId) => {
+    const snapshot =
+      layout.latestLayoutSpritesRef.current.find((s) => s.id === spriteId) ??
+      controllerRef.current?.getLayoutSpriteSnapshotById(spriteId);
+    const config = snapshot?.interaction?.onComplete;
+    if (!config || config.trigger !== trigger) return false;
+    if (trigger === "item" && config.itemId !== itemId) return false;
+    const targetId = config.action === "scene" ? config.sceneId : config.targetSpriteId;
+    if (!targetId) return false;
+    if (config.afterDialogueId && !loadDialogueProgress().passed.has(config.afterDialogueId)) {
+      controllerRef.current?.showCharacterBubble(config.lockedMessage || "Not yet. I still have things to do here.");
+      return true;
+    }
+
+    // One click can arrive twice; only the first schedules the action.
+    if (completeTimerRef.current) return true;
+    completeTimerRef.current = setTimeout(() => {
+      completeTimerRef.current = null;
+      if (config.action === "reveal") {
+        controllerRef.current?.showLayoutSprite(targetId, true);
+      } else {
+        layout.setActiveBuilderSceneId(targetId);
+        layout.setSelectedLayoutSpriteId(null);
+        game.setScene("scene-builder");
+      }
+    }, config.delayMs ?? 0);
+    return true;
+  };
+  // Plays the scene sequence waiting for this event, whichever object it is set on.
+  const runSequenceRef = useRef<
+    (trigger: "click" | "item" | "dialogue", spriteId: string | null, key?: string) => boolean
+  >(() => false);
+  runSequenceRef.current = (trigger, spriteId, key) => {
+    const controller = controllerRef.current;
+    if (!controller) return false;
+    const config = spriteId
+      ? (
+          layout.latestLayoutSpritesRef.current.find((s) => s.id === spriteId) ??
+          controller.getLayoutSpriteSnapshotById(spriteId)
+        )?.interaction?.sequence
+      : controller.findDialogueSequence(key);
+    if (!config || config.trigger !== trigger) return false;
+    if (trigger === "item" && config.itemId !== key) return false;
+    return controller.runSequence(config.steps);
+  };
+  // The object that started the open dialogue; none for a preview.
+  const dialogueSpriteRef = useRef<string | null>(null);
+  const dialogueStepRef = useRef<SceneDialogueStep | null>(null);
+  const startDialogue = (
+    dialogueId: string,
+    spriteId: string | null = null,
+    step: SceneDialogueStep | null = null,
+  ) => {
+    loadDialogue(dialogueId)
+      .then((dialogue) => {
+        dialogueSpriteRef.current = spriteId;
+        dialogueStepRef.current = step;
+        setActiveDialogue(dialogue);
+      })
+      .catch((error) => console.error(error));
+  };
+  // Returns true when this object's dialogue is set up for the trigger.
+  const runDialogueRef = useRef<(spriteId: string, itemId?: string) => boolean>(() => false);
+  runDialogueRef.current = (spriteId, itemId) => {
+    // Clicks wait until the cutscene has finished.
+    if (controllerRef.current?.isSequencePlaying()) return true;
+    const snapshot =
+      layout.latestLayoutSpritesRef.current.find((s) => s.id === spriteId) ??
+      controllerRef.current?.getLayoutSpriteSnapshotById(spriteId);
+    const config = snapshot?.interaction?.dialogue;
+    if (!config || itemId) return false;
+    const { step, locked } = pickStep(config, loadDialogueProgress());
+    const neededItem = step.itemId ?? (config.trigger === "item" ? config.itemId : undefined);
+    if (neededItem) {
+      const held = gameRef.current.state.dynamicInventoryItems?.find(
+        (d) => d.id === selectedInventoryItemIdRef.current,
+      );
+      const heldId =
+        held?.registryItemId ?? layout.collectibleItemsRef.current.find((r) => r.label === held?.label)?.id;
+      if (heldId !== neededItem) {
+        // An object that only talks when given something keeps its normal click behaviour.
+        if (config.trigger === "item") return false;
+        setTimeout(() => controllerRef.current?.showCharacterBubble("I should find what they need first."), 0);
+        return true;
+      }
+    }
+    if (locked) {
+      // After the click is done, or the handled click would clear the bubble.
+      setTimeout(() => controllerRef.current?.showCharacterBubble("I should look around a bit more first."), 0);
+    } else {
+      startDialogue(step.dialogueId, spriteId, step);
+    }
+    return true;
+  };
+  useEffect(
+    () => () => {
+      if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
+    },
+    [],
+  );
 
   // ─── Derived selected sprite ──────────────────────────────────────────────
 
@@ -271,6 +396,29 @@ export function PixelScene() {
     },
   });
 
+  // Rain Depth sliders are saved in the scene, so they survive reloads and rebuilds.
+  const rainLayers = layout.activeBuilderScene?.rainLayers ?? [];
+  const handleRainLayerChange = (layerIndex: number, patch: RainLayerSettings) => {
+    layout.updateActiveBuilderScene({
+      rainLayers: RAIN_SLIDER_DEFAULTS.map((_, i) =>
+        i === layerIndex ? { ...rainLayers[i], ...patch } : { ...rainLayers[i] },
+      ),
+    });
+  };
+  const rainLayersKey = JSON.stringify(rainLayers);
+  useEffect(() => {
+    if (!isReady) return;
+    (JSON.parse(rainLayersKey) as RainLayerSettings[]).forEach((settings, i) =>
+      controllerRef.current?.updateRainLayerConfig(i, toRainLayerPatch(settings)),
+    );
+  }, [isReady, sceneBuild, rainLayersKey]);
+  const rainGroundDepth = layout.activeBuilderScene?.rainGroundDepth ?? 0;
+  const rainGroundLine = layout.activeBuilderScene?.rainGroundLine;
+  useEffect(() => {
+    if (!isReady) return;
+    controllerRef.current?.setRainGround(rainGroundDepth, rainGroundLine);
+  }, [isReady, sceneBuild, rainGroundDepth, rainGroundLine]);
+
   // ─── Effects ──────────────────────────────────────────────────────────────
 
   useEffect(() => {
@@ -320,7 +468,11 @@ export function PixelScene() {
           const snapshot =
             layout.latestLayoutSpritesRef.current.find((s) => s.id === objectId) ??
             controllerRef.current?.getLayoutSpriteSnapshotById(objectId);
-          const interaction = snapshot?.interaction;
+          let interaction = snapshot?.interaction;
+          const info = interaction?.infoModal;
+          if (interaction && info?.solvedBy && info.solved && loadDialogueProgress().passed.has(info.solvedBy)) {
+            interaction = { ...interaction, infoModal: { ...info, normal: info.solved } };
+          }
 
           if (interaction) {
             if (interaction.hasDrawer && !interaction.hasInfo) {
@@ -343,6 +495,9 @@ export function PixelScene() {
         cursorFollow.setIsHoveringInteractiveObject(isHovering);
       },
       onLayoutStateChange: layout.onLayoutStateChange,
+      onMoveActionFinished: (sourceId) => {
+        runCompleteActionRef.current(sourceId, "move");
+      },
       getInteractionOverrideMessage: (objectId) => {
         // hasGame: open game modal regardless of inventory state
         {
@@ -367,6 +522,10 @@ export function PixelScene() {
             return "";
           }
         }
+
+        if (runDialogueRef.current(objectId)) return "";
+        if (runSequenceRef.current("click", objectId)) return "";
+        if (runCompleteActionRef.current(objectId, "click")) return "";
 
         const selectedItemId = selectedInventoryItemIdRef.current;
         if (!selectedItemId) return null;
@@ -394,6 +553,22 @@ export function PixelScene() {
           }
           // ── END ANIM TRIGGER ITEM PATH ────────────────────────────────────
 
+          // ── MOVE ACTION ITEM PATH ────────────────────────────────────────
+          const moveAction = targetSnap?.interaction?.moveAction;
+          let movedByItem = false;
+          if (moveAction?.trigger === "item" && moveAction.itemId && moveAction.itemId === effectiveRegistryId) {
+            // One click reaches this twice, so a match counts as handled even if already moving.
+            controllerRef.current?.runMoveAction(objectId);
+            movedByItem = true;
+          }
+          // ── END MOVE ACTION ITEM PATH ────────────────────────────────────
+
+          const talked =
+            !!effectiveRegistryId &&
+            runSequenceRef.current("item", objectId, effectiveRegistryId);
+          const completed =
+            !!effectiveRegistryId && runCompleteActionRef.current(objectId, "item", effectiveRegistryId);
+
           if (slots && slots.length > 0 && effectiveRegistryId) {
             const filledSlots = getPuzzleSlots();
             const matchingSlot = slots.find((slot: InteractionSlot) => {
@@ -418,6 +593,7 @@ export function PixelScene() {
               const freshFilled = getPuzzleSlots();
               const allFilled = slots.every((slot: InteractionSlot) => freshFilled[`${objectId}:${slot.id}`]);
               if (allFilled) {
+                runCompleteActionRef.current(objectId, "slots");
                 const rewardItemId = targetSnap?.interaction?.slotsRewardItemId;
                 if (rewardItemId) {
                   const rewardItem = layout.collectibleItemsRef.current.find((r) => r.id === rewardItemId);
@@ -568,6 +744,13 @@ export function PixelScene() {
             // openModal: return null so normal click fires and opens the modal
             return null;
           }
+          if (movedByItem || completed || talked) {
+            const used = layout.collectibleItemsRef.current.find((r) => r.id === effectiveRegistryId);
+            if (used?.consumeOnUse) gameRef.current.removeDynamicInventoryItem(selectedItemId);
+            return "";
+          }
+          // A click-triggered move already ran; the selected item is not an error here.
+          if (moveAction?.trigger === "click") return "";
           if (animTriggeredByItem) return "";
           const targetSnapshot =
             layout.latestLayoutSpritesRef.current.find((s) => s.id === objectId);
@@ -621,6 +804,7 @@ export function PixelScene() {
       host.focus();
       if (isMounted) {
         setIsReady(true);
+        setSceneBuild((n) => n + 1);
       }
     };
 
@@ -670,7 +854,7 @@ export function PixelScene() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout.activeBuilderSceneId, currentScene.id]);
 
-  // Hide reveal sprites whose slot hasn't been filled yet on scene mount
+  // Restore what puzzle slots and dialogues have revealed, on scene mount
   useEffect(() => {
     if (!isReady) return;
 
@@ -681,7 +865,12 @@ export function PixelScene() {
       if (controller.isInLayoutMode) return;
       const allSprites = controller.getLayoutSnapshot();
       const filledSlots = getPuzzleSlots();
+      const { passed } = loadDialogueProgress();
       for (const snap of allSprites) {
+        const dialogue = snap.interaction?.dialogue;
+        for (const step of dialogue ? [dialogue, ...(dialogue.then ?? [])] : []) {
+          if (step.showSpriteId && passed.has(step.dialogueId)) controller.showLayoutSprite(step.showSpriteId);
+        }
         const slots = snap.interaction?.slots;
         if (!slots || slots.length === 0) continue;
         for (const slot of slots) {
@@ -704,7 +893,7 @@ export function PixelScene() {
     const raf = requestAnimationFrame(applySlotVisibility);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isReady, isLayoutModeEnabled]);
+  }, [isReady, sceneBuild, isLayoutModeEnabled]);
 
   useEffect(() => {
     try {
@@ -728,6 +917,121 @@ export function PixelScene() {
   useEffect(() => {
     controllerRef.current?.setSelectedLayoutSprite(layout.selectedLayoutSpriteId);
   }, [layout.selectedLayoutSpriteId]);
+
+  // Arrow keys move the selected sprite (Shift = 10px). Listens on window so it
+  // still works after clicking a panel button, e.g. "Add Item To Scene".
+  useEffect(() => {
+    if (!isLayoutModeEnabled || !layout.selectedLayoutSpriteId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const step = e.shiftKey ? 10 : 1;
+      let dx = 0, dy = 0;
+      if (e.key === "ArrowLeft") dx = -step;
+      else if (e.key === "ArrowRight") dx = step;
+      else if (e.key === "ArrowUp") dy = -step;
+      else if (e.key === "ArrowDown") dy = step;
+      else return;
+      // Form fields and editors need the arrow keys themselves.
+      const target = e.target as HTMLElement;
+      if (target.isContentEditable || target.closest("input:not([type=checkbox]), textarea, select, [role=dialog]")) return;
+      e.preventDefault();
+      e.stopPropagation(); // keep the walking character still while nudging
+      controllerRef.current?.nudgeSelectedLayoutSprite(dx, dy);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isLayoutModeEnabled, layout.selectedLayoutSpriteId]);
+
+  // Restore items given by conversations, then keep them saved.
+  const dialogueItemsLoadedRef = useRef(false);
+  useEffect(() => {
+    if (!dialogueItemsLoadedRef.current) {
+      dialogueItemsLoadedRef.current = true;
+      try {
+        const stored = JSON.parse(localStorage.getItem(DIALOGUE_ITEMS_KEY) ?? "[]");
+        if (stored.length) {
+          stored.forEach(gameRef.current.addDynamicInventoryItem);
+          gameRef.current.setSelectedInventoryItem(null);
+          return;
+        }
+      } catch { /* start empty */ }
+    }
+    try {
+      localStorage.setItem(
+        DIALOGUE_ITEMS_KEY,
+        JSON.stringify((game.state.dynamicInventoryItems ?? []).filter((d) => d.id.startsWith("dialogue-"))),
+      );
+    } catch { /* private mode */ }
+  }, [game.state.dynamicInventoryItems]);
+
+  // Preview a conversation with ?dialogue=<file in public/assets/dialogue>.
+  useEffect(() => {
+    const name = new URLSearchParams(window.location.search).get("dialogue");
+    if (!isReady || !name || !/^[\w-]+$/.test(name)) return;
+    startDialogue(name);
+  }, [isReady]);
+
+  useEffect(() => {
+    if (activeDialogue) controllerRef.current?.setWalkInputDirection(0);
+  }, [activeDialogue]);
+
+  const finishDialogue = (completed: boolean, giveItems: string[], succeeded: boolean) => {
+    const dialogueId = activeDialogue?.id;
+    setActiveDialogue(null);
+    const step = dialogueStepRef.current;
+    if (completed && activeDialogue && step) {
+      const progress = loadDialogueProgress();
+      progress.finished.add(step.dialogueId);
+      if (isPassed(activeDialogue, succeeded)) {
+        const owner = layout.latestLayoutSpritesRef.current.find((s) => s.id === dialogueSpriteRef.current)
+          ?? controllerRef.current?.getLayoutSpriteSnapshotById(dialogueSpriteRef.current ?? "");
+        const usedId = step.itemId ?? (owner?.interaction?.dialogue?.trigger === "item" ? owner.interaction.dialogue.itemId : undefined);
+        const used = layout.collectibleItemsRef.current.find((r) => r.id === usedId);
+        if (used?.consumeOnUse) {
+          for (const d of gameRef.current.state.dynamicInventoryItems ?? []) {
+            if (d.registryItemId === used.id) gameRef.current.removeDynamicInventoryItem(d.id);
+          }
+        }
+        progress.passed.add(step.dialogueId);
+        if (step.showSpriteId) controllerRef.current?.showLayoutSprite(step.showSpriteId, true);
+        runSequenceRef.current("dialogue", null, step.dialogueId);
+      }
+      saveDialogueProgress(progress);
+    }
+    if (succeeded && dialogueSpriteRef.current) {
+      runCompleteActionRef.current(dialogueSpriteRef.current, "dialogue");
+    }
+    if (!completed || !dialogueId || !giveItems.length) return;
+    const rewards = loadDialogueProgress();
+    // A preview (no object) never counts as having been rewarded for good.
+    if (rewards.finished.has(`rewarded:${dialogueId}`)) return;
+    if (step) {
+      rewards.finished.add(`rewarded:${dialogueId}`);
+      saveDialogueProgress(rewards);
+    }
+
+    for (const wanted of giveItems) {
+      const item = layout.collectibleItemsRef.current.find(
+        (r) => r.id === wanted || r.label.toLowerCase() === wanted.toLowerCase(),
+      );
+      if (!item) {
+        console.warn(`Dialogue item "${wanted}" is not in the Items Registry.`);
+        continue;
+      }
+      gameRef.current.addDynamicInventoryItem({
+        id: `dialogue-${dialogueId}-${item.id}`,
+        label: item.label,
+        iconSrc: item.iconSrc,
+        registryItemId: item.id,
+        consumeOnUse: item.consumeOnUse,
+      });
+      if (acquiredItemTimerRef.current) clearTimeout(acquiredItemTimerRef.current);
+      setAcquiredItemRef.current({ label: item.label, iconSrc: item.iconSrc });
+      acquiredItemTimerRef.current = setTimeout(() => {
+        setAcquiredItemRef.current(null);
+        acquiredItemTimerRef.current = null;
+      }, 3000);
+    }
+  };
 
   useEffect(() => {
     const pressed = new Set<string>();
@@ -981,6 +1285,8 @@ export function PixelScene() {
                 layout.updateActiveBuilderScene({ rainEnabled: value });
               }
             }}
+            rainLayers={rainLayers}
+            onRainLayerChange={handleRainLayerChange}
             onStarsChange={(value) => {
               setIsStarsEnabled(value);
               if (layout.activeBuilderScene) {
@@ -1022,8 +1328,6 @@ export function PixelScene() {
             activeRainSplashMaxWidthPercent={activeRainSplashMaxWidthPercent}
             onUpdateRainSplashSegments={layout.updateRainSplashSegments}
             builderScenes={layout.builderScenes}
-            activeBuilderSceneId={layout.activeBuilderSceneId}
-            setActiveBuilderSceneId={layout.setActiveBuilderSceneId}
             activeBuilderScene={layout.activeBuilderScene}
             newBuilderSceneName={layout.newBuilderSceneName}
             setNewBuilderSceneName={layout.setNewBuilderSceneName}
@@ -1047,11 +1351,13 @@ export function PixelScene() {
             onAddItemToScene={() => void layout.addBuilderItemToScene()}
             onAddLight={() => void layout.addRuntimeLightToScene()}
             onAddSmoke={() => void layout.addRuntimeSmokeToScene()}
+            onAddHotspot={() => void layout.addHotspotToScene()}
             collectibleItems={layout.collectibleItems}
             onOpenInfoEditor={() => setIsInfoEditorOpen(true)}
             onOpenDrawerEditor={() => setIsDrawerEditorOpen(true)}
             onOpenCollectEditor={() => setIsCollectEditorOpen(true)}
             onOpenItemsRegistry={() => setIsItemsRegistryOpen(true)}
+            onPreviewDialogue={(dialogueId) => startDialogue(dialogueId)}
           />
         ) : null}
 
@@ -1059,18 +1365,15 @@ export function PixelScene() {
           ref={hostRef}
           className={`scene-canvas-host${isReady ? " is-ready" : ""}`}
           tabIndex={0}
-          onKeyDown={(e) => {
-            const step = e.shiftKey ? 10 : 1;
-            let dx = 0, dy = 0;
-            if (e.key === "ArrowLeft") dx = -step;
-            else if (e.key === "ArrowRight") dx = step;
-            else if (e.key === "ArrowUp") dy = -step;
-            else if (e.key === "ArrowDown") dy = step;
-            else return;
-            e.preventDefault();
-            controllerRef.current?.nudgeSelectedLayoutSprite(dx, dy);
-          }}
         />
+
+        {currentScene.id === "scene-builder" ? (
+          <div
+            className="scene-vignette"
+            aria-hidden="true"
+            style={{ opacity: layout.activeBuilderScene?.vignetteStrength ?? DEFAULT_VIGNETTE_STRENGTH }}
+          />
+        ) : null}
 
         <SceneLoadingScreen isVisible={!isReady} progress={loadProgress} />
 
@@ -1246,7 +1549,15 @@ export function PixelScene() {
         activeLayoutInfoModalFlipped={infoModal.activeLayoutInfoModalFlipped}
         activeLayoutInfoInputValue={infoModal.activeLayoutInfoInputValue}
         onClose={infoModal.closeActiveLayoutInfoModal}
-        onPreviewClick={infoModal.handleActiveLayoutInfoPreviewClick}
+        onPreviewClick={() => {
+          const open = infoModal.activeLayoutInfoModal;
+          if (open && infoModal.activeLayoutInfoHasAlternateImage) {
+            const progress = loadDialogueProgress();
+            progress.finished.add(`seen:${open.spriteId}`);
+            saveDialogueProgress(progress);
+          }
+          infoModal.handleActiveLayoutInfoPreviewClick();
+        }}
         onInputChange={infoModal.setActiveLayoutInfoInputValue}
         onInputSubmit={infoModal.submitActiveLayoutInfoInput}
       />
@@ -1256,6 +1567,7 @@ export function PixelScene() {
         interaction={selectedLayoutSpriteInteraction}
         selectedSpriteId={layout.selectedLayoutSpriteId}
         allLayoutSprites={layout.effectiveLayoutSprites}
+        getSpriteThumbnail={(id) => controllerRef.current?.getLayoutSpriteThumbnail(id)}
         selectedInfoEditorStage={selectedInfoEditorStage}
         selectedInfoEditorStageConfig={selectedInfoEditorStageConfig}
         layoutInfoImageOptions={layoutInfoImageOptions}
@@ -1307,6 +1619,7 @@ export function PixelScene() {
           onClose={() => setActiveGame(null)}
           onWin={() => {
             completedGameSpritesRef.current.add(activeGame.spriteId);
+            runCompleteActionRef.current(activeGame.spriteId, "game");
             const snap =
               layout.latestLayoutSpritesRef.current.find((s) => s.id === activeGame.spriteId) ??
               controllerRef.current?.getLayoutSpriteSnapshotById(activeGame.spriteId);
@@ -1351,6 +1664,19 @@ export function PixelScene() {
 
       {activeYouTubeUrl ? (
         <YouTubePlayer url={activeYouTubeUrl} onClose={() => setActiveYouTubeUrl(null)} />
+      ) : null}
+
+      {layout.isSaveOutdated ? (
+        <div className="save-outdated font-pixel" role="alert">
+          <span>Not saved: the scenes changed in another tab. Reload, then redo your last edit.</span>
+          <button type="button" className="layout-panel__action" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </div>
+      ) : null}
+
+      {activeDialogue ? (
+        <DialogueBox key={activeDialogue.id} dialogue={activeDialogue} onClose={finishDialogue} />
       ) : null}
 
       {activeYesNoSpriteId ? (() => {

@@ -2,9 +2,8 @@
 
 import { useRef, useState, useEffect } from "react";
 import type { CollectibleItemDefinition } from "@/lib/game/types";
+import { ImagePicker } from "@/components/game-ui/image-picker";
 import type { BuilderSceneDefinition } from "@/lib/game/hooks/use-scene-layout-editor";
-
-const NONE = "__none__";
 
 type Props = {
   isOpen: boolean;
@@ -197,19 +196,14 @@ export function CollectibleItemsModal({
                 />
               </label>
 
-              <label className="layout-panel__field">
-                <span className="layout-panel__label">Icon Image</span>
-                <select
-                  className="layout-panel__input"
-                  value={selected.iconSrc || NONE}
-                  onChange={(e) => updateSelected({ iconSrc: e.target.value === NONE ? "" : e.target.value })}
-                >
-                  <option value={NONE}>Select image...</option>
-                  {imageOptions.map((src) => (
-                    <option key={src} value={src}>{src.split("/").pop()}</option>
-                  ))}
-                </select>
-              </label>
+              <ImagePicker
+                key={`icon-${selected.id}`}
+                label="Icon Image"
+                value={selected.iconSrc || undefined}
+                options={imageOptions}
+                emptyLabel="Select image..."
+                onChange={(src) => updateSelected({ iconSrc: src ?? "" })}
+              />
 
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
                 <button
@@ -229,12 +223,6 @@ export function CollectibleItemsModal({
                   onChange={handleUpload}
                 />
               </div>
-
-              {selected.iconSrc ? (
-                <div className="layout-info-editor__preview" style={{ marginBottom: 8 }}>
-                  <img src={selected.iconSrc} alt="icon" style={{ maxWidth: 60, maxHeight: 60, imageRendering: "pixelated" }} />
-                </div>
-              ) : null}
 
               <label className="layout-panel__field">
                 <input

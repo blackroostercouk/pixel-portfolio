@@ -2,6 +2,7 @@ import {
   AnimatedSprite,
   Application,
   Assets,
+  BlurFilter,
   ColorMatrixFilter,
   Container,
   DisplacementFilter,
@@ -48,6 +49,8 @@ import type {
   SceneSpriteVisualConfig,
   SceneThreeSmokeControls,
   SceneSpriteRuntimeSmokeConfig,
+  SceneMoveActionConfig,
+  SceneSequenceStep,
   SceneSpriteConfig,
 } from "./types";
 import { createCharacterEntity } from "./entities/character-entity";
@@ -57,6 +60,8 @@ import { DitherFilter } from "./filters/dither-filter";
 import characterBubbleMessages from "./content/character-bubble-messages.json";
 import type { GameState } from "./core/game-state";
 import { RainSystem } from "./effects/rain-system";
+import { loadDialogueProgress } from "./dialogue";
+import { createHoverHint, type HoverHintKind } from "./hover-hint";
 import { PuddleShimmerSystem } from "./effects/puddle-shimmer-system";
 import { LampLightSystem } from "./effects/lamp-light-system";
 import { LampReflectionSystem } from "./effects/lamp-reflection-system";
@@ -71,6 +76,7 @@ import { WalkInCharacterShadowSystem } from "./effects/walk-in-character-shadow-
 import { LampLightSystem as SceneThreeLampLightSystem } from "./effects/lamp-light-system";
 import { LampMoteSystem as SceneThreeLampMoteSystem } from "./effects/lamp-mote-system";
 import { SceneThreeChimneySmokeSystem } from "./effects/scene-three-chimney-smoke-system";
+import { RUNTIME_SMOKE_DEFAULTS } from "./effects/smoke-config";
 import { ShootingStarSystem } from "./effects/shooting-star-system";
 import type { RainCollisionZone } from "./effects/rain-config";
 
@@ -93,6 +99,7 @@ type PixelSceneControllerOptions = {
     sprites: LayoutSpriteSnapshot[];
   }) => void;
   getInteractionOverrideMessage?: (objectId: string) => string | null;
+  onMoveActionFinished?: (sourceId: string) => void;
   getDefaultObjectActionId?: (objectId: string) => string | null;
 };
 type UpdatableActor = {
@@ -134,12 +141,30 @@ type ActionMenuIconRuntime = {
   targetOffsetY: number;
 };
 type ActionMenuIconsState = "hidden" | "revealing" | "visible";
+type LayoutSpriteMotion = {
+  sourceId: string;
+  action: SceneMoveActionConfig;
+  // Where the sprite really lives; snapshots keep reporting this while it is moved.
+  origin: { x: number; y: number; width: number; height: number };
+  restore: () => void;
+  elapsedMs: number;
+  returning: boolean;
+  lift?: number;
+  settled: boolean;
+  inSequence?: boolean;
+};
+
 type LayoutEditableSpriteRuntime = {
+  revealed?: boolean; // an initially hidden sprite that has been shown
+  motion?: LayoutSpriteMotion;
+  // Where a sequence found this sprite, so it is saved and restored from there.
+  sequenceStart?: { x: number; y: number };
   sprite: Sprite;
   config: SceneSpriteConfig;
   animator?: SpriteAnimator;
   baseClip?: AnimationClip; // original full clip, used when animStopFrame changes
   colorFilter?: ColorMatrixFilter;
+  blurFilter?: BlurFilter;
   displacementFilter?: DisplacementFilter;
   displacementSprite?: Sprite;
   waterElapsedMs?: number;
@@ -162,6 +187,8 @@ type SceneWalkInCharacterRuntime = {
   idleWidth: number;
   walkWidth: number;
   walkHeight: number;
+  walkWidthRatio: number;
+  walkHeightRatio: number;
   height: number;
   idleX: number;
   entryStartX: number;
@@ -284,6 +311,77 @@ function createWebflowTypingClip(): AnimationClip {
     durationMs: 80,
   }));
   return { id: "webflow-typing-idle", frames, loop: true };
+}
+
+function createFrogJumpClip(): AnimationClip {
+  // Frame names come from the spritesheet (public/assets/scene/frog-jump/frog-jump.json).
+  const frames = Array.from({ length: 36 }, (_, index) => ({
+    texture: Assets.get(`frog-jump-${index.toString().padStart(3, "0")}`) as Texture,
+    durationMs: 71,
+  }));
+  return { id: "frog-jump-idle", frames, loop: true };
+}
+
+function createFrogIdleClip(): AnimationClip {
+  // Frame names come from public/assets/scene/frog-idle/frog-idle.json.
+  const frames = Array.from({ length: 36 }, (_, index) => ({
+    texture: Assets.get(`frog-idle-${index.toString().padStart(3, "0")}`) as Texture,
+    durationMs: 59,
+  }));
+  return { id: "frog-idle-idle", frames, loop: true };
+}
+
+function createCopperIdleClip(): AnimationClip {
+  // Frame names come from public/assets/scene/copper-idle/copper-idle.json.
+  const frames = Array.from({ length: 36 }, (_, index) => ({
+    texture: Assets.get(`copper-idle-${index.toString().padStart(3, "0")}`) as Texture,
+    durationMs: 59,
+  }));
+  return { id: "copper-idle-idle", frames, loop: true };
+}
+
+// Characters drawn from a 36-frame spritesheet named after their id. Moss's sheets are mirrored
+// so the art faces right, like the other walkers.
+// For the walks, only the first `frames` frames form a seamless loop, and `stride` is how far the
+// planted foot travels per frame, as a fraction of the sprite's width.
+// Frames 0-35 are the resting raven, 36-71 spread its wings. It rests a few idle
+// loops (about 2s each) between wing spreads, unevenly so it does not feel clockwork.
+const RAVEN_SEQUENCE = [5, 8, 6].flatMap((rests) => [
+  ...Array.from({ length: rests * 36 }, (_, i) => i % 36),
+  ...Array.from({ length: 36 }, (_, i) => 36 + i),
+]);
+
+const HOTSPOT_EDIT_ALPHA = 0.3;
+
+const SHEET_ANIMATIONS = {
+  "vesper-idle": { frameMs: 100, width: 224, height: 390, anchorX: 0.38, anchorY: 0.975 },
+  "creation-machine": { frameMs: 55, width: 316, height: 630, anchorX: 0.5, anchorY: 0.997 },
+  "willow-tree": { frameMs: 64, width: 400, height: 369, anchorX: 0.48, anchorY: 0.99 },
+  "raven": { frameMs: 59, sequence: RAVEN_SEQUENCE, width: 222, height: 94, anchorX: 0.5, anchorY: 0.913 },
+  "mecha-frog-wave": { frameMs: 66, width: 195, height: 137, anchorX: 0.5, anchorY: 0.99 },
+  "mecha-frog-look-up": { frameMs: 59, width: 136, height: 183, anchorX: 0.5, anchorY: 0.99 },
+  "mecha-frog-crouch": { frameMs: 59, width: 199, height: 137, anchorX: 0.5, anchorY: 0.98 },
+  "mechanical-frog-tamer": { frameMs: 59, width: 181, height: 298, anchorX: 0.5, anchorY: 0.945 },
+  "moss-idle": { frameMs: 59, width: 223, height: 347, anchorX: 0.5, anchorY: 0.97 },
+  "moss-walk": { frameMs: 36, frames: 29, stride: 0.0167, width: 265, height: 349, anchorX: 0.5, anchorY: 0.95 },
+  "moss-pickup": { frameMs: 75, width: 340, height: 351, anchorX: 0.41, anchorY: 0.95 },
+  "moss-lantern-walk": { frameMs: 36, frames: 29, stride: 0.021, width: 276, height: 349, anchorX: 0.49, anchorY: 0.95 },
+};
+
+type SheetAnimationId = keyof typeof SHEET_ANIMATIONS;
+
+const isSheetAnimation = (id: string | undefined): id is SheetAnimationId =>
+  Boolean(id && id in SHEET_ANIMATIONS);
+
+function createSheetClip(id: SheetAnimationId): AnimationClip {
+  const animation = SHEET_ANIMATIONS[id];
+  const length = "frames" in animation ? animation.frames : 36;
+  const order = "sequence" in animation ? animation.sequence : Array.from({ length }, (_, i) => i);
+  const frames = order.map((index) => ({
+    texture: Assets.get(`${id}-${index.toString().padStart(3, "0")}`) as Texture,
+    durationMs: SHEET_ANIMATIONS[id].frameMs,
+  }));
+  return { id: `${id}-idle`, frames, loop: true };
 }
 
 function createTypingGentlyClip(): AnimationClip {
@@ -475,6 +573,28 @@ function createSceneTwoCharacterWalkClip(): AnimationClip {
   };
 }
 
+// The V2 walk frames are drawn on a smaller canvas than the idle frames, so the
+// walk size is idle size * (canvas ratio) * 1.2 to keep the character the same on-screen size.
+const CHARACTER_V2_WALK_WIDTH_RATIO = 1.37;
+const CHARACTER_V2_WALK_HEIGHT_RATIO = 0.98;
+
+function createCharacterV2Clip(kind: "idle" | "walk", durationMs: number): AnimationClip {
+  const frames = Array.from({ length: 36 }, (_, index) => {
+    const frameNumber = index.toString().padStart(3, "0");
+
+    return `character-v2-${kind}-${frameNumber}`;
+  }).map((assetId) => ({
+    texture: Assets.get(assetId) as Texture,
+    durationMs,
+  }));
+
+  return {
+    id: `character-v2-${kind}`,
+    frames,
+    loop: true,
+  };
+}
+
 function createSceneTwoCharacterTalkClip(): AnimationClip {
   const frames = Array.from({ length: 25 }, (_, index) => {
     const frameNumber = index.toString().padStart(3, "0");
@@ -499,6 +619,48 @@ function getRenderResolution() {
 
   return Math.min(window.devicePixelRatio || 1, MAX_RENDER_RESOLUTION);
 }
+
+// Default size and anchor of each animated preset, used to keep the same on-screen
+// scale when a move action swaps one animation for another.
+const MOVE_ANIMATIONS: Record<
+  string,
+  { clip: () => AnimationClip; width: number; height: number; anchorX: number; anchorY: number }
+> = {
+  cat: { clip: createSceneCatIdleClip, width: 99, height: 68, anchorX: 0.5, anchorY: 1 },
+  "character-idle": { clip: createCharacterIdleClip, width: 215, height: 354, anchorX: 0.5, anchorY: 1 },
+  "wind-turbine": { clip: createWindTurbineClip, width: 306, height: 249, anchorX: 0.5, anchorY: 1 },
+  "working-desk": { clip: createWorkingDeskClip, width: 300, height: 300, anchorX: 0.5, anchorY: 1 },
+  "vinyl-turning": { clip: createVinylTurningClip, width: 200, height: 141, anchorX: 0.5, anchorY: 1 },
+  "two-character-fight": { clip: createTwoCharacterFightClip, width: 200, height: 309, anchorX: 0.5, anchorY: 1 },
+  "small-breath-and-bre": { clip: createSmallBreathAndBreClip, width: 261, height: 204, anchorX: 0.5, anchorY: 1 },
+  "character-slightly-t": { clip: createCharacterSlightlyTClip, width: 404, height: 174, anchorX: 0.5, anchorY: 1 },
+  "animate-only-subtle": { clip: createAnimateOnlySubtleClip, width: 404, height: 174, anchorX: 0.5, anchorY: 1 },
+  "dont-change-the-ima": { clip: createDontChangeTheImaClip, width: 206, height: 295, anchorX: 0.5, anchorY: 1 },
+  "the-hands-emerge-fro": { clip: createTheHandsEmergeFroClip, width: 218, height: 192, anchorX: 0.5, anchorY: 1 },
+  "typing-gently": { clip: createTypingGentlyClip, width: 506, height: 326, anchorX: 0.5, anchorY: 1 },
+  "webflow-typing": { clip: createWebflowTypingClip, width: 516, height: 327, anchorX: 0.5, anchorY: 1 },
+  "frog-jump": { clip: createFrogJumpClip, width: 160, height: 150, anchorX: 0.49, anchorY: 0.73 },
+  "frog-idle": { clip: createFrogIdleClip, width: 96, height: 75, anchorX: 0.5, anchorY: 0.97 },
+  "copper-idle": { clip: createCopperIdleClip, width: 360, height: 554, anchorX: 0.5, anchorY: 0.97 },
+  "raven": { clip: () => createSheetClip("raven"), ...SHEET_ANIMATIONS["raven"] },
+  "willow-tree": { clip: () => createSheetClip("willow-tree"), ...SHEET_ANIMATIONS["willow-tree"] },
+  "creation-machine": { clip: () => createSheetClip("creation-machine"), ...SHEET_ANIMATIONS["creation-machine"] },
+  "vesper-idle": { clip: () => createSheetClip("vesper-idle"), ...SHEET_ANIMATIONS["vesper-idle"] },
+  "mecha-frog-wave": { clip: () => createSheetClip("mecha-frog-wave"), ...SHEET_ANIMATIONS["mecha-frog-wave"] },
+  "mecha-frog-look-up": { clip: () => createSheetClip("mecha-frog-look-up"), ...SHEET_ANIMATIONS["mecha-frog-look-up"] },
+  "mecha-frog-crouch": { clip: () => createSheetClip("mecha-frog-crouch"), ...SHEET_ANIMATIONS["mecha-frog-crouch"] },
+  "mechanical-frog-tamer": { clip: () => createSheetClip("mechanical-frog-tamer"), ...SHEET_ANIMATIONS["mechanical-frog-tamer"] },
+  "moss-idle": { clip: () => createSheetClip("moss-idle"), ...SHEET_ANIMATIONS["moss-idle"] },
+  "moss-walk": { clip: () => createSheetClip("moss-walk"), ...SHEET_ANIMATIONS["moss-walk"] },
+  "moss-pickup": { clip: () => createSheetClip("moss-pickup"), ...SHEET_ANIMATIONS["moss-pickup"] },
+  "moss-lantern-walk": { clip: () => createSheetClip("moss-lantern-walk"), ...SHEET_ANIMATIONS["moss-lantern-walk"] },
+};
+
+// The frog leaves the ground about this far into its clip and lands symmetrically.
+const HOP_TAKEOFF = 0.22;
+
+const getJumpHeight = (action: SceneMoveActionConfig) =>
+  action.jumpHeight ?? (action.animation === "frog-jump" ? 80 : 0);
 
 export class PixelSceneController {
   constructor(private readonly options: PixelSceneControllerOptions = {}) {}
@@ -570,6 +732,9 @@ export class PixelSceneController {
   private activeCharacterBubbleMessageIndex = 0;
   private activeCharacterBubbleOverrideMessage: string | null = null;
   private actionMenuIcons: ActionMenuIconRuntime[] = [];
+  private hoveredSpriteId: string | null = null;
+  private hoverHint: { kind: HoverHintKind; graphic: ReturnType<typeof createHoverHint> } | null = null;
+  private hoverHintElapsedMs = 0;
   private actionMenuIconsState: ActionMenuIconsState = "hidden";
   private actionMenuIconsElapsedMs = 0;
   private actionMenuAnchor: ActionMenuAnchor | null = null;
@@ -578,6 +743,9 @@ export class PixelSceneController {
   );
   private assetsLoaded = false;
   private isLayoutModeEnabled = false;
+  // False while loading and after destroy. The sprite list is incomplete then,
+  // and emitting it would make the editor auto-save an empty scene.
+  private isSceneBuilt = false;
   private _bgVideoElements: HTMLVideoElement[] = [];
   get isInLayoutMode() { return this.isLayoutModeEnabled; }
   private selectedLayoutSpriteId: string | null = null;
@@ -683,7 +851,7 @@ export class PixelSceneController {
       if (objectId === "trash") {
         const isAnimatedTrashVisible = state.flags.trash_mouse_awake === true;
         sprite.visible = !isAnimatedTrashVisible;
-        sprite.eventMode = sprite.visible && this.isSpriteClickableForGameplay(objectId) ? "static" : "none";
+        sprite.eventMode = sprite.visible && this.isSpriteTappable(objectId) ? "static" : "none";
         continue;
       }
 
@@ -696,11 +864,13 @@ export class PixelSceneController {
 
       const isHidden = state.hiddenSceneObjectIds.includes(objectId);
       sprite.visible = !isHidden;
-      sprite.eventMode = sprite.visible && this.isSpriteClickableForGameplay(objectId) ? "static" : "none";
+      sprite.eventMode = sprite.visible && this.isSpriteTappable(objectId) ? "static" : "none";
     }
   }
 
   destroy() {
+    this.isSceneBuilt = false;
+    this.sequence = null;
     if (this.app?.ticker) {
       this.app.ticker.remove(this.handleTick);
     }
@@ -817,6 +987,10 @@ export class PixelSceneController {
     this.shootingStarSystem?.setEnabled(enabled);
   }
 
+  setRainGround(depth: number, line?: number) {
+    this.rainSystem?.setGround(depth, line);
+  }
+
   updateRainLayerConfig(layerIndex: number, patch: import("./effects/rain-config").RainLayerPatch) {
     this.rainSystem?.updateLayerConfig(layerIndex, patch);
   }
@@ -845,8 +1019,22 @@ export class PixelSceneController {
   setLayoutMode(enabled: boolean) {
     this.isLayoutModeEnabled = enabled;
 
+    // Put moved sprites back before editing, so their saved position stays untouched.
+    if (enabled) {
+      this.stopSequence();
+      for (const entry of this.layoutEditableSpritesById.values()) {
+        this.resetLayoutSpriteMotion(entry);
+      }
+    }
+
     if (!enabled) {
       this.activeLayoutDrag = null;
+    }
+
+    for (const entry of this.layoutEditableSpritesById.values()) {
+      if (entry.config.runtimeType === "hotspot") {
+        entry.sprite.alpha = enabled ? HOTSPOT_EDIT_ALPHA : 0;
+      }
     }
 
     this.refreshLayoutEditableSpriteInteractions();
@@ -866,6 +1054,7 @@ export class PixelSceneController {
     if (!this.isLayoutModeEnabled || !this.selectedLayoutSpriteId) return;
     const entry = this.layoutEditableSpritesById.get(this.selectedLayoutSpriteId);
     if (!entry) return;
+    this.stopSequence(); // editing ends a preview
     entry.sprite.position.set(
       Math.round(entry.sprite.position.x + dx),
       Math.round(entry.sprite.position.y + dy),
@@ -1004,11 +1193,8 @@ export class PixelSceneController {
       const sc = selectedSprite.config.smokeControls;
       smokeSystem.setControls({
         ...smokeSystem.getControls(),
-        scale: sc.scale ?? 1,
-        density: sc.density ?? 1.42,
-        drift: sc.drift ?? 0.74,
-        rise: sc.rise ?? 1,
-        speed: sc.speed ?? 1,
+        ...RUNTIME_SMOKE_DEFAULTS,
+        ...sc,
       });
     }
 
@@ -1176,6 +1362,249 @@ export class PixelSceneController {
     playFrame(0);
   }
 
+  private sequence: {
+    steps: SceneSequenceStep[];
+    index: number;
+    preview: boolean;
+  } | null = null;
+
+  /** Runs the move action configured on `sourceId`. Returns false if nothing started. */
+  runMoveAction(sourceId: string) {
+    const action = this.layoutEditableSpritesById.get(sourceId)?.config.interaction?.moveAction;
+    if (!action || this.isLayoutModeEnabled) return false;
+
+    const targetId = action.targetSpriteId ?? sourceId;
+    const entry = this.layoutEditableSpritesById.get(targetId);
+    // One run at a time; the walking main character has its own movement system.
+    if (!entry || entry.motion || entry.sprite === this.sceneWalkInCharacterRuntime?.sprite) {
+      return false;
+    }
+
+    this.startMotion(entry, sourceId, action);
+    return true;
+  }
+
+  /** The sequence, on any object in this scene, that waits for a conversation. */
+  findDialogueSequence(dialogueId: string | undefined) {
+    for (const entry of this.layoutEditableSpritesById.values()) {
+      const sequence = entry.config.interaction?.sequence;
+      if (sequence?.trigger === "dialogue" && sequence.dialogueId === dialogueId) return sequence;
+    }
+    return undefined;
+  }
+
+  isSequencePlaying() {
+    return this.sequence !== null;
+  }
+
+  /** Plays steps one after another. A preview also works in layout mode and rewinds itself. */
+  runSequence(steps: SceneSequenceStep[], preview = false) {
+    if (preview) this.stopSequence();
+    if (this.sequence || !steps.length || (this.isLayoutModeEnabled && !preview)) return false;
+    // Every run starts from the saved positions.
+    this.stopSequence();
+    this.sequence = { steps, index: 0, preview };
+    this.startSequenceStep();
+    return true;
+  }
+
+  stopSequence() {
+    this.sequence = null;
+    for (const entry of this.layoutEditableSpritesById.values()) {
+      if (entry.sequenceStart) this.resetLayoutSpriteMotion(entry);
+    }
+  }
+
+  private startSequenceStep() {
+    const sequence = this.sequence;
+    if (!sequence) return;
+    const step = sequence.steps[sequence.index];
+    if (!step) {
+      this.sequence = null;
+      if (sequence.preview) {
+        setTimeout(() => {
+          if (!this.sequence) this.stopSequence();
+        }, 1000);
+      }
+      this.refreshLayoutEditableSpriteInteractions();
+      return;
+    }
+    sequence.index += 1;
+
+    const entry = this.layoutEditableSpritesById.get(step.spriteId);
+    if (!entry || entry.sprite === this.sceneWalkInCharacterRuntime?.sprite) {
+      this.startSequenceStep();
+      return;
+    }
+    if (entry.motion) this.resetLayoutSpriteMotion(entry);
+    entry.sequenceStart ??= { x: entry.sprite.position.x, y: entry.sprite.position.y };
+    // A step that only hides something must not flash a hidden object first.
+    if (!(step.after === "hide" && step.durationMs <= 0)) entry.sprite.alpha = entry.config.alpha ?? 1;
+    this.startMotion(entry, step.spriteId, {
+      trigger: "click",
+      animation: step.animation,
+      dx: step.dx,
+      dy: step.dy,
+      durationMs: step.durationMs,
+      endBehavior: step.after,
+      flip: step.faceLeft,
+      freeze: step.freeze,
+    }, true);
+  }
+
+  private startMotion(
+    entry: LayoutEditableSpriteRuntime,
+    sourceId: string,
+    action: SceneMoveActionConfig,
+    inSequence = false,
+  ) {
+    const { sprite, config } = entry;
+    const start = {
+      x: sprite.position.x,
+      y: sprite.position.y,
+      width: Math.abs(sprite.width),
+      height: Math.abs(sprite.height),
+      anchorX: sprite.anchor.x,
+      anchorY: sprite.anchor.y,
+      scaleSign: Math.sign(sprite.scale.x) || 1,
+      texture: sprite.texture,
+      alpha: sprite.alpha,
+    };
+
+    let animator = entry.animator;
+    const previousClip = animator?.currentClip ?? null;
+    const previousSize = animator?.size;
+    const wasPlaying = sprite instanceof AnimatedSprite && sprite.playing;
+    let temporaryAnimator: SpriteAnimator | null = null;
+
+    const animation = action.animation ? MOVE_ANIMATIONS[action.animation] : undefined;
+    if (animation) {
+      if (sprite instanceof AnimatedSprite) sprite.stop();
+      if (!animator) {
+        temporaryAnimator = new SpriteAnimator(sprite);
+        animator = temporaryAnimator;
+        this.environmentAnimators.push(temporaryAnimator);
+      }
+      const base = MOVE_ANIMATIONS[config.runtimeType ?? ""];
+      const width = base ? animation.width * (start.width / base.width) : start.width;
+      const height = base ? animation.height * (start.height / base.height) : start.height;
+      if (base) sprite.anchor.set(animation.anchorX, animation.anchorY);
+      animator.setSize(width, height);
+      let clip = animation.clip();
+      if (getJumpHeight(action) > 0) {
+        // One loop of the clip per hop, so take-off and landing line up with the arc.
+        const durationMs = action.durationMs / Math.max(1, action.hops ?? 1) / clip.frames.length;
+        clip = { ...clip, frames: clip.frames.map((frame) => ({ ...frame, durationMs })) };
+      }
+      if (action.freeze) clip = { ...clip, frames: clip.frames.slice(-1) };
+      // Keep the feet planted: play the walk exactly as fast as the sprite covers ground.
+      const distance = Math.hypot(action.dx, action.dy);
+      if (isSheetAnimation(action.animation) && distance > 0) {
+        const sheet = SHEET_ANIMATIONS[action.animation];
+        if ("stride" in sheet) {
+          const durationMs = Math.max(16, (action.durationMs * sheet.stride * width) / distance);
+          clip = { ...clip, frames: clip.frames.map((frame) => ({ ...frame, durationMs })) };
+        }
+      }
+      animator.forcePlay(clip);
+    }
+
+    if (action.flip) sprite.scale.x *= -1;
+
+    entry.motion = {
+      sourceId,
+      action,
+      inSequence,
+      origin: { x: start.x, y: start.y, width: start.width, height: start.height },
+      elapsedMs: 0,
+      returning: false,
+      settled: false,
+      restore: () => {
+        if (temporaryAnimator) {
+          const index = this.environmentAnimators.indexOf(temporaryAnimator);
+          if (index >= 0) this.environmentAnimators.splice(index, 1);
+          sprite.texture = start.texture;
+        } else if (animation && animator && previousSize) {
+          animator.setSize(previousSize.width, previousSize.height);
+          if (previousClip) animator.forcePlay(previousClip);
+        }
+        if (wasPlaying && sprite instanceof AnimatedSprite) sprite.play();
+        sprite.anchor.set(start.anchorX, start.anchorY);
+        sprite.width = start.width;
+        sprite.height = start.height;
+        sprite.scale.x = Math.abs(sprite.scale.x) * start.scaleSign;
+        sprite.alpha = start.alpha;
+      },
+    };
+  }
+
+  private updateLayoutSpriteMotion(entry: LayoutEditableSpriteRuntime, deltaMs: number) {
+    const motion = entry.motion;
+    if (!motion || motion.settled) return;
+
+    const { action, origin } = motion;
+    motion.elapsedMs += deltaMs;
+    const progress = Math.min(1, motion.elapsedMs / Math.max(1, action.durationMs));
+    let travelled = progress;
+    let lift = 0;
+    const jumpHeight = getJumpHeight(action);
+    if (jumpHeight > 0 && progress < 1) {
+      const hops = Math.max(1, Math.round(action.hops ?? 1));
+      const hop = Math.floor(progress * hops);
+      const inHop = progress * hops - hop;
+      const air = Math.min(1, Math.max(0, (inHop - HOP_TAKEOFF) / (1 - HOP_TAKEOFF * 2)));
+      travelled = (hop + air) / hops;
+      lift = 4 * air * (1 - air) * jumpHeight;
+    }
+    if (motion.returning) travelled = 1 - travelled;
+    motion.lift = lift;
+    entry.sprite.position.set(
+      origin.x + action.dx * travelled,
+      origin.y + action.dy * travelled - lift,
+    );
+
+    if (progress >= 1) {
+      if (action.endBehavior === "return" && !motion.returning) {
+        motion.returning = true;
+        motion.elapsedMs = 0;
+        entry.sprite.scale.x *= -1;
+      } else if (action.endBehavior === "return") {
+        this.resetLayoutSpriteMotion(entry);
+        this.options.onMoveActionFinished?.(motion.sourceId);
+      } else {
+        motion.restore();
+        motion.settled = true;
+        if (action.endBehavior === "hide") {
+          entry.sprite.alpha = 0;
+          entry.sprite.eventMode = "none";
+        }
+        if (motion.inSequence) {
+          entry.motion = undefined;
+          if (entry.config.shadow?.enabled) this.applyShadowToLayoutSprite(entry);
+          this.startSequenceStep();
+          return;
+        }
+        this.options.onMoveActionFinished?.(motion.sourceId);
+      }
+    }
+
+    if (entry.config.shadow?.enabled) this.applyShadowToLayoutSprite(entry);
+  }
+
+  private resetLayoutSpriteMotion(entry: LayoutEditableSpriteRuntime) {
+    const motion = entry.motion;
+    const origin = entry.sequenceStart ?? motion?.origin;
+    if (!origin) return;
+    if (motion && !motion.settled) motion.restore();
+    // After a sequence, a hidden object goes back to being hidden.
+    const stayHidden = entry.sequenceStart && entry.config.initiallyHidden && !entry.revealed;
+    entry.motion = undefined;
+    entry.sequenceStart = undefined;
+    entry.sprite.position.set(origin.x, origin.y);
+    entry.sprite.alpha = stayHidden ? 0 : entry.config.alpha ?? 1;
+    if (entry.config.shadow?.enabled) this.applyShadowToLayoutSprite(entry);
+  }
+
   private applyShadowToLayoutSprite(entry: LayoutEditableSpriteRuntime) {
     const shadow = entry.config.shadow;
     const main = entry.sprite;
@@ -1194,10 +1623,11 @@ export class PixelSceneController {
       s.tint = 0x000000;
       s.label = `${entry.config.id}__shadow`;
       entry.shadowSprite = s;
-      main.parent?.addChild(s);
     }
 
     const s = entry.shadowSprite;
+    // The sprite can change layer after its shadow was made.
+    if (main.parent && s.parent !== main.parent) main.parent.addChild(s);
     const angle = shadow.angle ?? 0;
     const length = shadow.length ?? 0.3;
     const alpha = shadow.alpha ?? 0.35;
@@ -1206,7 +1636,9 @@ export class PixelSceneController {
     const offsetX = shadow.offsetX ?? 0;
     const offsetY = shadow.offsetY ?? 0;
     s.texture = main.texture;
-    const bottomY = main.position.y + Math.abs(main.height) * (1 - main.anchor.y);
+    const bottomY = main.position.y + Math.abs(main.height) * (1 - main.anchor.y)
+      // A hopping sprite leaves its shadow on the ground.
+      + (entry.motion?.lift ?? 0);
     s.width = Math.abs(main.width);
     s.height = Math.abs(main.height) * length;
     s.skew.x = angle;
@@ -1221,6 +1653,8 @@ export class PixelSceneController {
       s.position.set(main.position.x + offsetX, bottomY + offsetY);
       s.scale.y = Math.abs(s.scale.y);
     }
+    s.scale.x = main.scale.x < 0 ? -Math.abs(s.scale.x) : Math.abs(s.scale.x);
+    s.visible = main.visible && main.alpha > 0;
   }
 
   setSelectedLayoutSpriteRainSplashSegments(
@@ -1264,8 +1698,8 @@ export class PixelSceneController {
       const cr = this.sceneWalkInCharacterRuntime;
       cr.idleWidth = nextWidth;
       cr.height = nextHeight;
-      cr.walkWidth = Math.round(nextWidth * 1.31);
-      cr.walkHeight = Math.round(nextHeight * 1.05);
+      cr.walkWidth = Math.round(nextWidth * cr.walkWidthRatio);
+      cr.walkHeight = Math.round(nextHeight * cr.walkHeightRatio);
     }
 
     if (selectedSprite.animator) {
@@ -1297,8 +1731,8 @@ export class PixelSceneController {
       const cr = this.sceneWalkInCharacterRuntime;
       cr.idleWidth = w;
       cr.height = h;
-      cr.walkWidth = Math.round(w * 1.31);
-      cr.walkHeight = Math.round(h * 1.05);
+      cr.walkWidth = Math.round(w * cr.walkWidthRatio);
+      cr.walkHeight = Math.round(h * cr.walkHeightRatio);
     }
 
     if (selectedSprite.animator) {
@@ -1319,7 +1753,9 @@ export class PixelSceneController {
       return;
     }
 
+    selectedSprite.config.flipX = !selectedSprite.config.flipX || undefined;
     selectedSprite.sprite.scale.x *= -1;
+    if (selectedSprite.config.shadow?.enabled) this.applyShadowToLayoutSprite(selectedSprite);
     this.emitLayoutStateChange();
   }
 
@@ -1485,6 +1921,37 @@ export class PixelSceneController {
     }
 
     return this.createLayoutSnapshot(entry);
+  }
+
+  // Small image of what the sprite currently shows, for the editor's object pickers.
+  getLayoutSpriteThumbnail(spriteId: string) {
+    const texture = this.layoutEditableSpritesById.get(spriteId)?.sprite.texture;
+    const source = texture?.source.resource as CanvasImageSource | undefined;
+    if (!texture || !source) return undefined;
+
+    const { x, y, width, height } = texture.frame;
+    const resolution = texture.source.resolution;
+    const scale = Math.min(1, 96 / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+
+    try {
+      canvas.getContext("2d")?.drawImage(
+        source,
+        x * resolution,
+        y * resolution,
+        width * resolution,
+        height * resolution,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
+      return canvas.toDataURL();
+    } catch {
+      return undefined;
+    }
   }
 
   getSceneThreeSmokeControls() {
@@ -1754,8 +2221,9 @@ export class PixelSceneController {
       for (const spriteConfig of activeEnvironmentSprites) {
         const isRuntimeLight = spriteConfig.runtimeType === "light";
         const isRuntimeSmoke = spriteConfig.runtimeType === "smoke";
+        const isRuntimeHotspot = spriteConfig.runtimeType === "hotspot";
 
-        if (!isRuntimeLight && !isRuntimeSmoke && !this.hasTextureAsset(spriteConfig.assetId)) {
+        if (!isRuntimeLight && !isRuntimeSmoke && !isRuntimeHotspot && !this.hasTextureAsset(spriteConfig.assetId)) {
           console.warn("[PixelSceneController] Skipping missing sprite texture", {
             sceneId: this.sceneId,
             spriteId: spriteConfig.id,
@@ -1780,6 +2248,9 @@ export class PixelSceneController {
         const isRuntimeTheHandsEmergeFro = spriteConfig.runtimeType === "the-hands-emerge-fro";
         const isRuntimeTypingGently = spriteConfig.runtimeType === "typing-gently";
         const isRuntimeWebflowTyping = spriteConfig.runtimeType === "webflow-typing";
+        const isRuntimeFrogJump = spriteConfig.runtimeType === "frog-jump";
+        const isRuntimeFrogIdle = spriteConfig.runtimeType === "frog-idle";
+        const isRuntimeCopperIdle = spriteConfig.runtimeType === "copper-idle";
         const sprite =
           spriteConfig.id === "trash-active"
             ? this.createAnimatedEnvironmentSprite(spriteConfig, createTrashMouseIdleClip())
@@ -1794,6 +2265,8 @@ export class PixelSceneController {
                 ? this.createCustomLightSprite(spriteConfig)
                 : isRuntimeSmoke
                   ? this.createSmokeHandleSprite(spriteConfig)
+                : isRuntimeHotspot
+                  ? this.createHotspotSprite(spriteConfig)
                 : isRuntimeWindTurbine
                   ? this.createAnimatedEnvironmentSprite(spriteConfig, createWindTurbineClip())
               : isRuntimeStatue
@@ -1818,6 +2291,14 @@ export class PixelSceneController {
                   ? this.createAnimatedEnvironmentSprite(spriteConfig, createTypingGentlyClip())
               : isRuntimeWebflowTyping
                   ? this.createAnimatedEnvironmentSprite(spriteConfig, createWebflowTypingClip())
+              : isRuntimeFrogIdle
+                  ? this.createAnimatedEnvironmentSprite(spriteConfig, createFrogIdleClip())
+              : isRuntimeCopperIdle
+                  ? this.createAnimatedEnvironmentSprite(spriteConfig, createCopperIdleClip())
+              : isSheetAnimation(spriteConfig.runtimeType)
+                  ? this.createAnimatedEnvironmentSprite(spriteConfig, createSheetClip(spriteConfig.runtimeType))
+              : isRuntimeFrogJump
+                  ? this.createAnimatedEnvironmentSprite(spriteConfig, createFrogJumpClip())
               : spriteConfig.id === "scene3-cat" ||
                   spriteConfig.id === "scene4-cat" ||
                   isRuntimeCat
@@ -1906,7 +2387,7 @@ export class PixelSceneController {
                 ? this.environmentAnimators.at(-1) instanceof SpriteAnimator
                   ? (this.environmentAnimators.at(-1) as SpriteAnimator)
                   : undefined
-              : isRuntimeWindTurbine || isRuntimeWorkingDesk || isRuntimeVinylTurning || isRuntimeTwoCharacterFight || isRuntimeSmallBreathAndBre || isRuntimeCharacterSlightlyT || isRuntimeAnimateOnlySubtle || isRuntimeDontChangeTheIma || isRuntimeTheHandsEmergeFro || isRuntimeTypingGently || isRuntimeWebflowTyping
+              : isRuntimeWindTurbine || isRuntimeWorkingDesk || isRuntimeVinylTurning || isRuntimeTwoCharacterFight || isRuntimeSmallBreathAndBre || isRuntimeCharacterSlightlyT || isRuntimeAnimateOnlySubtle || isRuntimeDontChangeTheIma || isRuntimeTheHandsEmergeFro || isRuntimeTypingGently || isRuntimeWebflowTyping || isRuntimeFrogJump || isRuntimeFrogIdle || isRuntimeCopperIdle || isSheetAnimation(spriteConfig.runtimeType)
                 ? this.environmentAnimators.at(-1) instanceof SpriteAnimator
                   ? (this.environmentAnimators.at(-1) as SpriteAnimator)
                   : undefined
@@ -1928,11 +2409,8 @@ export class PixelSceneController {
           smokeSystem.setControls({
             x: spriteConfig.x,
             y: spriteConfig.y,
-            scale: sc.scale ?? 1,
-            density: sc.density ?? 1.42,
-            drift: sc.drift ?? 0.74,
-            rise: sc.rise ?? 1,
-            speed: sc.speed ?? 1,
+            ...RUNTIME_SMOKE_DEFAULTS,
+            ...sc,
             zIndex: (spriteConfig.zIndex ?? 12) - 0.5,
           });
           targetLayer.addChild(smokeSystem.container);
@@ -2057,6 +2535,7 @@ export class PixelSceneController {
     this.scaledSceneRoot = scaledSceneRoot;
     this.layers = layers;
     this.refreshLayoutEditableSpriteInteractions();
+    this.isSceneBuilt = true;
     this.emitLayoutStateChange();
   }
 
@@ -2113,6 +2592,20 @@ export class PixelSceneController {
     context.fillRect(0, 0, 256, 256);
 
     return Texture.from(canvas);
+  }
+
+  /** Invisible while playing, tinted while editing so it can be placed. */
+  private createHotspotSprite(config: SceneSpriteConfig) {
+    const sprite = new Sprite(Texture.WHITE);
+    sprite.label = config.id;
+    sprite.anchor.set(config.anchorX ?? 0.5, config.anchorY ?? 1);
+    sprite.position.set(config.x, config.y);
+    sprite.width = config.width ?? 150;
+    sprite.height = config.height ?? 300;
+    sprite.tint = 0x5ad1ff;
+    sprite.alpha = this.isLayoutModeEnabled ? HOTSPOT_EDIT_ALPHA : 0;
+    sprite.zIndex = config.zIndex ?? 20;
+    return sprite;
   }
 
   private createSmokeHandleSprite(config: SceneSpriteConfig) {
@@ -2245,7 +2738,7 @@ export class PixelSceneController {
     const visuals = entry.config.visuals;
     const sprite = entry.sprite;
 
-    const filters: (ColorMatrixFilter | DisplacementFilter)[] = [];
+    const filters: (ColorMatrixFilter | DisplacementFilter | BlurFilter)[] = [];
 
     if (visuals?.brightness !== undefined || visuals?.contrast !== undefined) {
       let colorFilter = entry.colorFilter;
@@ -2274,12 +2767,23 @@ export class PixelSceneController {
         entry.waterElapsedMs = 0;
         sprite.addChild(dispSprite);
       }
+      const strength = visuals.waterRippleStrength ?? 4;
+      entry.displacementFilter.scale.set(strength, strength);
       filters.push(entry.displacementFilter);
     } else if (entry.displacementFilter) {
       entry.displacementSprite?.destroy();
       entry.displacementSprite = undefined;
       entry.displacementFilter.destroy();
       entry.displacementFilter = undefined;
+    }
+
+    if (visuals?.blur) {
+      entry.blurFilter ??= new BlurFilter({ quality: 4 });
+      entry.blurFilter.strength = visuals.blur;
+      filters.push(entry.blurFilter);
+    } else if (entry.blurFilter) {
+      entry.blurFilter.destroy();
+      entry.blurFilter = undefined;
     }
 
     sprite.filters = filters;
@@ -2319,12 +2823,37 @@ export class PixelSceneController {
     if (config.id === backgroundSprite.id || config.id === "trash-active") {
       return;
     }
+    if (config.flipX) sprite.scale.x = -Math.abs(sprite.scale.x);
 
     sprite.on("pointerdown", (event: FederatedPointerEvent) =>
       this.handleLayoutPointerDown(config.id, event),
     );
+    sprite.on("pointerover", () => {
+      this.hoveredSpriteId = config.id;
+    });
+    sprite.on("pointerout", () => {
+      if (this.hoveredSpriteId === config.id) this.hoveredSpriteId = null;
+    });
     sprite.on("pointertap", (event: FederatedPointerEvent) => {
       if (!this.isLayoutModeEnabled) {
+        const moveTrigger = config.interaction?.moveAction?.trigger;
+        if (moveTrigger === "click") {
+          this.runMoveAction(config.id);
+          event.stopPropagation();
+          return;
+        }
+        const completeTrigger = config.interaction?.onComplete?.trigger;
+        if (
+          config.interaction?.dialogue ||
+          (config.interaction?.sequence && config.interaction.sequence.trigger !== "dialogue") ||
+          moveTrigger === "item" ||
+          completeTrigger === "click" ||
+          completeTrigger === "item"
+        ) {
+          this.handleObjectActionMenuClick(config.id, event);
+          event.stopPropagation();
+          return;
+        }
         if (sprite instanceof AnimatedSprite) {
           const restFrame = config.animStopFrame ?? 0;
           const clickFrame = config.animClickFrame ?? (sprite.totalFrames - 1);
@@ -2426,7 +2955,7 @@ export class PixelSceneController {
   private refreshLayoutEditableSpriteInteractions() {
     for (const [spriteId, entry] of this.layoutEditableSpritesById.entries()) {
       const sprite = entry.sprite;
-      const canUseGameplayInteraction = this.isSpriteClickableForGameplay(spriteId);
+      const canUseGameplayInteraction = this.isSpriteTappable(spriteId);
 
       if (this.isLayoutModeEnabled) {
         sprite.eventMode = "static";
@@ -2457,6 +2986,8 @@ export class PixelSceneController {
     const snapshotWidth = isSceneWalkCharacter ? config.width : Math.round(Math.abs(sprite.width));
     const snapshotHeight = isSceneWalkCharacter ? config.height : Math.round(Math.abs(sprite.height));
     const resolvedInteraction = this.getResolvedInteractionConfig(config.id);
+    const movedFrom = entry.motion?.origin;
+    const sequenceStart = entry.sequenceStart;
     const nextInteraction =
       resolvedInteraction.clickable ||
       resolvedInteraction.hasInfo ||
@@ -2473,6 +3004,10 @@ export class PixelSceneController {
       resolvedInteraction.hasGame ||
       (resolvedInteraction.slots && resolvedInteraction.slots.length > 0) ||
       resolvedInteraction.animTriggerItemId !== undefined ||
+      resolvedInteraction.moveAction !== undefined ||
+      resolvedInteraction.onComplete !== undefined ||
+      resolvedInteraction.dialogue !== undefined ||
+      resolvedInteraction.sequence !== undefined ||
       resolvedInteraction.spotifyUrl !== undefined
         ? resolvedInteraction
         : undefined;
@@ -2482,10 +3017,10 @@ export class PixelSceneController {
       assetId: config.assetId,
       src: config.src,
       runtimeType: config.runtimeType,
-      x: snapshotX,
-      y: snapshotY,
-      width: snapshotWidth,
-      height: snapshotHeight,
+      x: Math.round(sequenceStart?.x ?? movedFrom?.x ?? snapshotX),
+      y: Math.round(sequenceStart?.y ?? movedFrom?.y ?? snapshotY),
+      width: movedFrom ? Math.round(movedFrom.width) : snapshotWidth,
+      height: movedFrom ? Math.round(movedFrom.height) : snapshotHeight,
       anchorX: config.anchorX,
       anchorY: config.anchorY,
       scaleX: config.scaleX,
@@ -2503,15 +3038,9 @@ export class PixelSceneController {
       light: config.light,
       particles: config.particles,
       shadow: config.shadow,
-      smokeControls: config.runtimeType === "smoke"
-        ? (this.runtimeSmokeSystemsById.get(config.id)?.getControls()
-            ? (() => {
-                const c = this.runtimeSmokeSystemsById.get(config.id)!.getControls();
-                return { density: c.density, drift: c.drift, rise: c.rise, speed: c.speed, scale: c.scale };
-              })()
-            : config.smokeControls)
-        : config.smokeControls,
+      smokeControls: config.smokeControls,
       initiallyHidden: config.initiallyHidden,
+      flipX: config.flipX,
       animSpeed: config.animSpeed,
       animStopFrame: config.animStopFrame,
       animClickFrame: config.animClickFrame,
@@ -2571,6 +3100,10 @@ export class PixelSceneController {
       slots: layoutConfig?.slots,
       slotsRewardItemId: layoutConfig?.slotsRewardItemId,
       animTriggerItemId: layoutConfig?.animTriggerItemId,
+      moveAction: layoutConfig?.moveAction,
+      onComplete: layoutConfig?.onComplete,
+      dialogue: layoutConfig?.dialogue,
+      sequence: layoutConfig?.sequence,
       spotifyUrl: layoutConfig?.spotifyUrl,
       youtubeUrl: layoutConfig?.youtubeUrl,
       hasYesNo: layoutConfig?.hasYesNo,
@@ -2579,6 +3112,96 @@ export class PixelSceneController {
       yesNoYesScene: layoutConfig?.yesNoYesScene,
       yesNoNoMessage: layoutConfig?.yesNoNoMessage,
     };
+  }
+
+  // Whether the sprite should receive pointer events during gameplay. A move action
+  // needs them even when "Clickable" is off.
+  private isSpriteTappable(spriteId: string) {
+    const entry = this.layoutEditableSpritesById.get(spriteId);
+    if (entry?.motion?.settled && entry.motion.action.endBehavior === "hide") return false;
+    // Invisible until revealed, so it must not catch clicks either.
+    if (entry?.config.initiallyHidden && !entry.revealed) return false;
+    const interaction = entry?.config.interaction;
+    const completeTrigger = interaction?.onComplete?.trigger;
+    return (
+      this.isSpriteClickableForGameplay(spriteId) ||
+      interaction?.moveAction !== undefined ||
+      interaction?.dialogue !== undefined ||
+      (interaction?.sequence && interaction.sequence.trigger !== "dialogue") ||
+      completeTrigger === "click" ||
+      completeTrigger === "item"
+    );
+  }
+
+  /** What the hovered object offers: a conversation still to be had, or something to look at. */
+  private getHoverHintKind(spriteId: string): HoverHintKind | null {
+    const entry = this.layoutEditableSpritesById.get(spriteId);
+    if (!entry || !this.isSpriteTappable(spriteId) || !entry.sprite.visible) return null;
+    const interaction = entry.config.interaction;
+    const dialogue = interaction?.dialogue;
+
+    if (dialogue?.trigger === "click") {
+      const { passed } = loadDialogueProgress();
+      const pending =
+        dialogue.final && passed.has(dialogue.final.after)
+          ? [dialogue.final.dialogueId]
+          : [dialogue.dialogueId, ...(dialogue.then ?? []).map((step) => step.dialogueId)];
+      if (pending.some((id) => !passed.has(id))) return "talk";
+    }
+
+    const resolved = this.getResolvedInteractionConfig(spriteId);
+    const hasSomethingElse =
+      resolved.hasInfo ||
+      resolved.hasDrawer ||
+      (resolved.collectible && !this.collectedLayoutSpriteIds.has(spriteId)) ||
+      resolved.bubbleMessage ||
+      interaction?.hasGame ||
+      interaction?.hasYesNo ||
+      interaction?.spotifyUrl ||
+      interaction?.youtubeUrl ||
+      interaction?.moveAction ||
+      interaction?.onComplete ||
+      interaction?.acceptedCollectibleItemId ||
+      interaction?.slots?.length ||
+      interaction?.clickAnimateFrames?.length ||
+      (interaction?.sequence && interaction.sequence.trigger !== "dialogue");
+    // A character who has nothing left to say and nothing else to offer gets no badge.
+    return hasSomethingElse || (!dialogue && resolved.clickable) ? "inspect" : null;
+  }
+
+  private updateHoverHint(deltaMs: number) {
+    const spriteId = this.hoveredSpriteId;
+    const entry = spriteId ? this.layoutEditableSpritesById.get(spriteId) : undefined;
+    const idle =
+      !this.isLayoutModeEnabled && !this.sequence && this.actionMenuIconsState === "hidden";
+    const kind = spriteId && idle ? this.getHoverHintKind(spriteId) : null;
+
+    // A rebuilt scene destroys the old world and the badge with it.
+    if (this.hoverHint && (this.hoverHint.kind !== kind || this.hoverHint.graphic.destroyed)) {
+      if (!this.hoverHint.graphic.destroyed) this.hoverHint.graphic.destroy();
+      this.hoverHint = null;
+    }
+    if (!kind || !entry || !this.world || !this.app) return;
+
+    if (!this.hoverHint) {
+      this.hoverHint = { kind, graphic: createHoverHint(kind) };
+      this.world.addChild(this.hoverHint.graphic);
+    }
+
+    this.hoverHintElapsedMs += deltaMs;
+    const bounds = entry.sprite.getBounds();
+    const top = this.world.toLocal({
+      // Kept on screen for objects that reach past an edge.
+      x: Math.min(
+        Math.max(bounds.x + bounds.width / 2, 36 * this.world.scale.x),
+        this.app.screen.width - 36 * this.world.scale.x,
+      ),
+      y: Math.max(bounds.y, 80 * this.world.scale.y),
+    });
+    this.hoverHint.graphic.position.set(
+      Math.round(top.x),
+      Math.round(top.y - 6 + Math.sin(this.hoverHintElapsedMs / 250) * 4),
+    );
   }
 
   private isSpriteClickableForGameplay(spriteId: string) {
@@ -2606,6 +3229,8 @@ export class PixelSceneController {
   }
 
   private emitLayoutStateChange() {
+    if (!this.isSceneBuilt) return;
+
     this.refreshLayoutSpriteVisuals();
     this.options.onLayoutStateChange?.({
       isEnabled: this.isLayoutModeEnabled,
@@ -2840,15 +3465,18 @@ export class PixelSceneController {
       }
     }
 
-    const idleClip = createSceneTwoCharacterClip();
-    const walkClip = createSceneTwoCharacterWalkClip();
-    const talkClip = createSceneTwoCharacterTalkClip();
+    const isCharacterV2 = config.assetId === "characterV2";
+    const idleClip = isCharacterV2 ? createCharacterV2Clip("idle", 90) : createSceneTwoCharacterClip();
+    const walkClip = isCharacterV2 ? createCharacterV2Clip("walk", 64) : createSceneTwoCharacterWalkClip();
+    const talkClip = isCharacterV2 ? idleClip : createSceneTwoCharacterTalkClip();
+    const walkWidthRatio = isCharacterV2 ? CHARACTER_V2_WALK_WIDTH_RATIO : 1.31;
+    const walkHeightRatio = isCharacterV2 ? CHARACTER_V2_WALK_HEIGHT_RATIO : 1.05;
     const texture = walkClip.frames[0]?.texture ?? idleClip.frames[0]?.texture;
     const sprite = new Sprite(texture);
     const idleHeight = config.height;
     const idleWidth = config.width;
-    const walkWidth = Math.round(idleWidth * 1.31);
-    const walkHeight = Math.round(idleHeight * 1.05);
+    const walkWidth = Math.round(idleWidth * walkWidthRatio);
+    const walkHeight = Math.round(idleHeight * walkHeightRatio);
 
     const skipEntryWalk = config.runtimeType === "character";
 
@@ -2885,6 +3513,8 @@ export class PixelSceneController {
       idleWidth,
       walkWidth,
       walkHeight,
+      walkWidthRatio,
+      walkHeightRatio,
       height: idleHeight,
       idleX: config.x,
       entryStartX: config.x - 520,
@@ -2919,15 +3549,15 @@ export class PixelSceneController {
 
     // Animate water ripple displacement + sync animated shadow textures
     for (const entry of this.layoutEditableSpritesById.values()) {
+      this.updateLayoutSpriteMotion(entry, deltaMs);
       if (entry.displacementSprite && entry.displacementFilter) {
         entry.waterElapsedMs = (entry.waterElapsedMs ?? 0) + deltaMs;
         const t = entry.waterElapsedMs * 0.0005;
         entry.displacementSprite.x = Math.sin(t) * 12;
         entry.displacementSprite.y = t * 20 % (entry.sprite.height || 64);
       }
-      if (entry.shadowSprite && entry.animator) {
-        entry.shadowSprite.texture = entry.sprite.texture;
-      }
+      // Shadows follow their sprite: walking, move actions, dragging and nudging.
+      if (entry.shadowSprite) this.applyShadowToLayoutSprite(entry);
     }
 
     if (this.lightingEnabled) {
@@ -2964,6 +3594,7 @@ export class PixelSceneController {
     this.syncSceneWalkCharacterRainSplashes();
 
     this.updateActionMenuIcons(deltaMs);
+    this.updateHoverHint(deltaMs);
     this.syncBubbleToTarget("character");
     this.syncBubbleToTarget("cat");
     this.updateBubble("character", deltaMs);
@@ -3275,7 +3906,8 @@ export class PixelSceneController {
       return;
     }
 
-    if (interaction.hasDrawer && !interaction.hasInfo) {
+    const opensDirectly = this.layoutEditableSpritesById.get(objectId)?.config.interaction?.infoModal?.direct;
+    if (opensDirectly || (interaction.hasDrawer && !interaction.hasInfo)) {
       this.hideActionMenuIcons();
       this.options.onActionMenuAction?.(objectId, `${objectId}-generic-info`);
       return;
@@ -3390,6 +4022,7 @@ export class PixelSceneController {
     if (!this.isLayoutModeEnabled) {
       return;
     }
+    this.stopSequence(); // editing ends a preview
 
     const entry = this.layoutEditableSpritesById.get(spriteId);
     const parent = entry?.sprite.parent;
@@ -3477,6 +4110,8 @@ export class PixelSceneController {
     const entry = this.layoutEditableSpritesById.get(objectId);
     if (!entry) return;
     const targetAlpha = entry.config.alpha ?? 1;
+    entry.revealed = true;
+    this.refreshLayoutEditableSpriteInteractions();
     const smokeSystem = this.runtimeSmokeSystemsById.get(objectId);
     if (smokeSystem) smokeSystem.container.visible = true;
     if (animate) {

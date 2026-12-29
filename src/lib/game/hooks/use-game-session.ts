@@ -81,7 +81,6 @@ export function useGameSession(content: GameContent = gameContent) {
             dynamicInventoryItems: alreadyExists
               ? current.dynamicInventoryItems
               : [...current.dynamicInventoryItems, item],
-            selectedInventoryItemId: item.id,
           };
         });
       },

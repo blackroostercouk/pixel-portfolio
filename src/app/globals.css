@@ -148,6 +148,17 @@ a {
   opacity: 1;
 }
 
+/* Darkens the scene edges; strength is set per scene through opacity. */
+.scene-vignette {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: var(--layout-sidebar-width);
+  pointer-events: none;
+  background: radial-gradient(ellipse farthest-corner at center, transparent 45%, rgba(0, 0, 0, 0.55) 75%, #000 100%);
+}
+
 .scene-placeholder {
   position: absolute;
   inset: 0;
@@ -906,6 +917,44 @@ a {
   background: rgba(17, 12, 8, 0.88);
   border-radius: 6px;
   padding: 6px;
+}
+
+.layout-image-picker__current {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px;
+  border: 2px solid rgba(111, 79, 44, 0.95);
+  border-radius: 8px;
+  background: rgba(36, 25, 16, 0.9);
+  color: #fff0cc;
+  font: inherit;
+  font-size: 0.62rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.layout-image-picker__preview {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: rgba(17, 12, 8, 0.88);
+  border-radius: 6px;
+}
+
+.layout-image-picker__name {
+  flex: 1;
+  word-break: break-word;
+}
+
+.layout-image-picker__grid {
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  align-content: start;
 }
 
 .layout-asset-picker__name {
@@ -2149,4 +2198,454 @@ a {
 
 @media (max-width: 480px) {
   .yes-no-modal { padding: 18px 16px 16px; }
+}
+
+/* ── Conversation dialogue ─────────────────────────────────────────── */
+.dialogue {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 12px 2.5vh;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent 32%);
+  animation: dialogue-in 0.25s ease both;
+  transition: opacity 0.22s ease;
+}
+.dialogue.is-closing {
+  opacity: 0;
+  pointer-events: none;
+}
+@keyframes dialogue-in {
+  from { opacity: 0; transform: translateY(12px); }
+}
+.dialogue__panel {
+  --portrait: clamp(52px, 8vw, 92px);
+  display: flex;
+  align-items: stretch;
+  gap: clamp(6px, 1vw, 12px);
+  width: min(760px, 100%);
+  color: #f1e6c8;
+  /* 9-slice: the corners keep their shape, only the edges stretch. */
+  border: 24px solid transparent;
+  border-image: url("/assets/dialogue/ui/dialogue-panel.webp") 60 fill / 24px stretch;
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.55));
+}
+.dialogue__portrait {
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: var(--portrait);
+  aspect-ratio: 577 / 706;
+  opacity: 0.38;
+  transition: opacity 0.35s ease;
+}
+.dialogue__portrait.is-active { opacity: 1; }
+/* The frame art sits on top of the character. */
+.dialogue__portrait::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/assets/dialogue/ui/frame-inactive.webp") center / 100% 100% no-repeat;
+}
+.dialogue__portrait.is-active::after {
+  background-image: url("/assets/dialogue/ui/frame-active.webp");
+}
+.dialogue__portrait-art {
+  position: absolute;
+  inset: 0;
+  background: #1a231b;
+  clip-path: polygon(2% 15%, 10% 15%, 16% 10%, 21% 5%, 35% 2%, 65% 2%, 79% 5%, 84% 10%, 90% 15%, 98% 15%, 98% 89%, 91% 91%, 87% 98%, 13% 98%, 9% 91%, 2% 89%);
+}
+.dialogue__portrait img {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+.dialogue__portrait img.is-shown { opacity: 1; }
+.dialogue__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 clamp(6px, 1vw, 12px);
+  border-inline: 1px solid rgba(154, 130, 84, 0.35);
+}
+.dialogue__previous {
+  overflow: hidden;
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+  font-size: clamp(10px, 1vw, 12px);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: rgba(241, 230, 200, 0.6);
+  border-bottom: 1px solid rgba(154, 130, 84, 0.35);
+}
+.dialogue__name {
+  font-size: clamp(11px, 1.1vw, 13px);
+  text-transform: uppercase;
+  color: #e8a93a;
+}
+.dialogue__text {
+  font-size: clamp(13px, 1.4vw, 17px);
+  line-height: 1.35;
+}
+.dialogue__untyped { visibility: hidden; }
+.dialogue__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+.dialogue__choice {
+  flex: 1 1 150px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: clamp(12px, 1.1vw, 14px);
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  border: 10px solid transparent;
+  border-image: url("/assets/dialogue/ui/button-default.webp") 48 fill / 10px stretch;
+}
+.dialogue__choice span { margin-right: 6px; color: #a8823e; }
+.dialogue__choice.is-selected { border-image-source: url("/assets/dialogue/ui/button-hover.webp"); }
+.dialogue__choice:active { border-image-source: url("/assets/dialogue/ui/button-pressed.webp"); }
+.dialogue__choice[aria-disabled="true"] { border-image-source: url("/assets/dialogue/ui/button-disabled.webp"); opacity: 0.6; }
+.dialogue__continue {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-end;
+  margin-top: auto;
+  font: inherit;
+  font-size: clamp(11px, 1vw, 12px);
+  cursor: pointer;
+}
+.dialogue__continue kbd {
+  padding: 0 4px;
+  font: inherit;
+  border: 8px solid transparent;
+  border-image: url("/assets/dialogue/ui/keycap.webp") 45 fill / 8px stretch;
+  line-height: 1.1;
+}
+
+/* Wide editor windows (dialogue, scene sequence). */
+.editor-modal {
+  position: fixed;
+  z-index: 60;
+}
+
+.layout-info-editor.editor-modal__window {
+  width: min(760px, calc(100vw - 48px));
+}
+
+.editor-modal__card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 14px;
+  align-items: start;
+  margin: 12px 0;
+  padding: 12px;
+  border: 2px solid rgba(111, 79, 44, 0.6);
+  border-radius: 8px;
+}
+
+.editor-modal__card-title,
+.editor-modal__wide {
+  grid-column: 1 / -1;
+}
+
+.editor-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.editor-modal__checks {
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border: 1px solid rgba(111, 79, 44, 0.6);
+  border-radius: 6px;
+}
+
+/* Shown when this tab's copy of the scenes is older than the saved one. */
+.save-outdated {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transform: translateX(-50%);
+  padding: 10px 14px;
+  border: 2px solid #b4553f;
+  border-radius: 8px;
+  background: rgba(12, 9, 7, 0.98);
+  color: #fff0cc;
+  font-size: 0.7rem;
+}
+
+/* Layout panel: fixed top bar, tabs, and flat accordion rows. */
+.layout-panel {
+  padding-top: 0;
+  font-variant-ligatures: none;
+}
+
+.layout-panel [hidden] {
+  display: none;
+}
+
+.layout-panel__top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -14px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid rgba(111, 79, 44, 0.5);
+  background: #0a0806;
+}
+
+.layout-panel__top .layout-panel__actions {
+  margin-top: 0;
+  gap: 6px;
+}
+
+.layout-panel__top .layout-panel__scene-select > .layout-panel__label {
+  display: none;
+}
+
+.layout-panel__segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid rgba(111, 79, 44, 0.6);
+  border-radius: 8px;
+}
+
+.layout-panel__tabs {
+  margin-top: 8px;
+}
+
+.layout-panel__segmented button {
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(241, 212, 160, 0.65);
+  font-family: var(--font-pixelify-sans), monospace;
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.layout-panel__segmented button[aria-pressed="true"] {
+  background: #d39a4f;
+  color: #1a1109;
+}
+
+.layout-panel .layout-panel__section,
+.layout-panel .layout-panel__section[open] {
+  margin-top: 0;
+  border: 0;
+  border-bottom: 1px solid rgba(111, 79, 44, 0.4);
+  border-radius: 0;
+  background: none;
+}
+
+.layout-panel .layout-panel__section-summary {
+  padding: 11px 2px;
+}
+
+.layout-panel .layout-panel__section-summary::after {
+  content: "+";
+  margin-left: auto;
+  color: rgba(241, 212, 160, 0.55);
+  font-size: 0.8rem;
+}
+
+.layout-panel .layout-panel__section[open] > .layout-panel__section-summary::after {
+  content: "\2212";
+}
+
+.layout-panel .layout-panel__section-body {
+  padding: 0 2px 14px;
+  border-top: 0;
+}
+
+.layout-panel__toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.layout-panel__action--primary {
+  width: 100%;
+  margin-top: 12px;
+  border-color: #d39a4f;
+  padding: 10px;
+}
+
+.layout-panel__action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.layout-panel__actions--tight {
+  margin-top: 0;
+}
+
+.layout-panel__toolbar {
+  margin: 8px 0 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(111, 79, 44, 0.4);
+}
+
+.layout-panel input[type="file"] {
+  color: rgba(241, 212, 160, 0.72);
+  font-family: var(--font-pixelify-sans), monospace;
+  font-size: 0.6rem;
+}
+
+.layout-panel input[type="file"]::file-selector-button {
+  margin-right: 8px;
+  padding: 6px 10px;
+  border: 2px solid rgba(111, 79, 44, 0.95);
+  border-radius: 6px;
+  background: rgba(36, 25, 16, 0.9);
+  color: #fff0cc;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* Four-digit wheel lock in info modals. */
+.digit-lock {
+  display: flex;
+  justify-content: flex-start;
+  gap: clamp(4px, 1.2vw, 10px);
+  user-select: none;
+}
+
+.digit-lock__column {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: clamp(30px, 3.6vw, 44px);
+}
+
+.digit-lock__arrow {
+  width: 56%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.digit-lock__arrow img {
+  display: block;
+  width: 100%;
+  image-rendering: pixelated;
+}
+
+.digit-lock__arrow:hover {
+  filter: brightness(1.25);
+}
+
+.digit-lock__arrow:active {
+  transform: translateY(1px);
+}
+
+.digit-lock__wheel {
+  display: grid;
+  grid-template-rows: 30fr 40fr 30fr;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 96 / 220;
+  background: url("/assets/ui/digit-wheel.png") center / 100% 100%;
+  image-rendering: pixelated;
+  container-type: inline-size;
+  cursor: ns-resize;
+}
+
+.digit-lock__wheel:focus-visible {
+  outline: 2px solid #ffd86a;
+  outline-offset: 2px;
+}
+
+.digit-lock__current {
+  color: #fbdcae;
+  font-size: 68cqw;
+  line-height: 1;
+}
+
+.digit-lock__side {
+  color: rgba(214, 160, 116, 0.45);
+  font-size: 46cqw;
+  line-height: 1;
+}
+
+/* With a wheel lock the text shrinks and Submit sits beside it, so all stays inside the frame. */
+.item-info-modal--layout:has(.digit-lock) {
+  container-type: inline-size;
+}
+
+.item-info-modal--layout:has(.digit-lock) .item-info-modal__content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2cqw;
+  top: 12%;
+  bottom: 11%;
+  left: 45%;
+  width: 47%;
+}
+
+.item-info-modal--layout:has(.digit-lock) .item-info-modal__title {
+  margin: 0;
+  font-size: 3.2cqw;
+}
+
+.item-info-modal--layout:has(.digit-lock) .item-info-modal__description {
+  font-size: 1.75cqw;
+  line-height: 1.45;
+}
+
+.item-info-modal--layout .layout-runtime-input:has(.digit-lock) {
+  flex-direction: row;
+  align-items: center;
+  gap: 2.4cqw;
+}
+
+.item-info-modal--layout .digit-lock {
+  gap: 1cqw;
+}
+
+.item-info-modal--layout .digit-lock__column {
+  width: 4.8cqw;
+  gap: 0.4cqw;
+}
+
+.item-info-modal--layout .layout-runtime-input:has(.digit-lock) .layout-runtime-input__submit {
+  align-self: center;
+  min-width: 0;
+  padding: 1cqw 2cqw;
+  font-size: 1.8cqw;
+}
+
+/* Arrows are mouse-only (the wheels take the keyboard), so no focus ring on click. */
+.digit-lock__arrow {
+  outline: none;
 }

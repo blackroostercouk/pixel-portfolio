@@ -1,10 +1,11 @@
 export const BUILDER_SCENE_SELECT_PREFIX = "builder:";
 
 export type BuilderAssetType = "prop" | "animated";
-export type BuilderAnimatedPreset = "main-character" | "character-idle" | "cat" | "wind-turbine" | "statue" | "working-desk" | "vinyl-turning" | "two-character-fight" | "small-breath-and-bre" | "character-slightly-t" | "animate-only-subtle" | "dont-change-the-ima" | "the-hands-emerge-fro" | "typing-gently" | "webflow-typing";
+export type BuilderAnimatedPreset = "main-character" | "main-character-v2" | "character-idle" | "cat" | "wind-turbine" | "statue" | "working-desk" | "vinyl-turning" | "two-character-fight" | "small-breath-and-bre" | "character-slightly-t" | "animate-only-subtle" | "dont-change-the-ima" | "the-hands-emerge-fro" | "typing-gently" | "webflow-typing" | "frog-jump" | "frog-idle" | "copper-idle" | "moss-idle" | "moss-walk" | "moss-pickup" | "moss-lantern-walk" | "mechanical-frog-tamer" | "mecha-frog-wave" | "mecha-frog-look-up" | "mecha-frog-crouch" | "raven" | "willow-tree" | "vesper-idle" | "creation-machine";
 
 export const BUILDER_ANIMATED_PRESET_OPTIONS: Array<{ id: BuilderAnimatedPreset; label: string }> = [
   { id: "main-character", label: "Main Character" },
+  { id: "main-character-v2", label: "Main Character V2" },
   { id: "character-idle", label: "Character Idle" },
   { id: "cat", label: "Cat" },
   { id: "wind-turbine", label: "Wind Turbine" },
@@ -19,6 +20,21 @@ export const BUILDER_ANIMATED_PRESET_OPTIONS: Array<{ id: BuilderAnimatedPreset;
   { id: "the-hands-emerge-fro", label: "The Hands Emerge" },
   { id: "typing-gently", label: "Typing Gently" },
   { id: "webflow-typing", label: "Webflow Typing" },
+  { id: "frog-jump", label: "Frog Jump" },
+  { id: "frog-idle", label: "Frog Idle" },
+  { id: "copper-idle", label: "Copper Idle" },
+  { id: "moss-idle", label: "Moss Idle" },
+  { id: "moss-walk", label: "Moss Walk" },
+  { id: "moss-pickup", label: "Moss Pickup Lantern" },
+  { id: "moss-lantern-walk", label: "Moss Walk With Lantern" },
+  { id: "mechanical-frog-tamer", label: "Mechanical Frog Tamer" },
+  { id: "mecha-frog-wave", label: "Mecha Frog Wave" },
+  { id: "mecha-frog-look-up", label: "Mecha Frog Look Up" },
+  { id: "mecha-frog-crouch", label: "Mecha Frog Crouch" },
+  { id: "raven", label: "Raven" },
+  { id: "willow-tree", label: "Willow Tree" },
+  { id: "vesper-idle", label: "Vesper" },
+  { id: "creation-machine", label: "Creation Machine" },
 ];
 
 export const LIGHT_PARTICLE_PRESETS = {
