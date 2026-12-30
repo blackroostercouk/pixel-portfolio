@@ -23,7 +23,7 @@ import {
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from "./constants";
-import { coreAssetsManifest, onDemandAssets } from "./asset-manifest";
+import { coreAssetsManifest, isHandheld, onDemandAssets } from "./asset-manifest";
 import {
   backgroundSprite,
   effectSprites,
@@ -237,6 +237,8 @@ const WALKABLE_GROUND_MAX_X = 1840;
 const SCENE_TWO_WALK_TRIM_TRAILING_FRAMES = 2;
 
 const _loadedBundles = new Set<string>();
+// Images loaded for particular scenes (cache key → URL), so phones can release them.
+const _sceneImages = new Map<string, string>();
 let _manifestInitialized = false;
 
 function createTrashMouseIdleClip(): AnimationClip {
@@ -2028,6 +2030,31 @@ export class PixelSceneController {
     this.sceneThreeChimneySmokeSystem?.setControls(nextControls);
   }
 
+  /** Frees the images only earlier scenes used; the shared ones stay. */
+  private async releaseOtherScenes(sceneAssets: { alias: string; src: string }[]) {
+    const wanted = new Map<string, string>(sceneAssets.map(({ alias, src }) => [alias, src]));
+    for (const layer of this.options.runtimeSceneBackgroundLayers ?? []) wanted.set(layer.src, layer.src);
+    const background = this.options.runtimeSceneBackgroundSrc;
+    if (background) wanted.set(background, background);
+    for (const sprite of this.options.runtimeSceneSprites ?? []) {
+      if (sprite.src) wanted.set(sprite.assetId, sprite.src);
+    }
+
+    const shared = new Set(
+      (coreAssetsManifest.bundles[0]!.assets as { alias: string; src: string }[]).flatMap(
+        ({ alias, src }) => [alias, src],
+      ),
+    );
+    const wantedSrcs = new Set(wanted.values());
+    const stale = [..._sceneImages].filter(([, src]) => !wantedSrcs.has(src));
+    for (const [key, src] of stale) {
+      _sceneImages.delete(key);
+      if (shared.has(key) || shared.has(src)) continue;
+      await Assets.unload(key).catch(() => {});
+    }
+    for (const [key, src] of wanted) _sceneImages.set(key, src);
+  }
+
   private async loadAssets() {
     if (this.assetsLoaded) {
       this.options.onLoadProgress?.(1);
@@ -2062,7 +2089,14 @@ export class PixelSceneController {
     }
 
     const sceneAssets = onDemandAssets(this.options.runtimeSceneSprites ?? []);
-    if (sceneAssets.length) await Assets.load(sceneAssets);
+    // Before loading, so the old and the new scene are never both in memory.
+    if (isHandheld()) await this.releaseOtherScenes(sceneAssets);
+    await Promise.all(
+      sceneAssets.map(({ alias, src, fullSrc }) =>
+        // A sheet without a half-size copy still has to show.
+        Assets.load({ alias, src }).catch((error) => (fullSrc ? Assets.load(fullSrc) : Promise.reject(error))),
+      ),
+    );
 
     const bgSrcsToLoad: string[] = [];
     const bgVideoSrcsToLoad: string[] = [];

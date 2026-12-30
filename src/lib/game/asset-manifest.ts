@@ -350,7 +350,17 @@ const ON_DEMAND_FOLDERS = new Set([
 /** Folders of single props, each downloaded only when a scene names it. */
 const ON_DEMAND_PROP_FOLDERS = new Set(["knottyones", "shopify", "webflow"]);
 
-type SharedAsset = { alias: string; src: string };
+type SharedAsset = { alias: string; src: string; fullSrc?: string };
+
+/** Phones and tablets: little memory, and a screen too small to need full-size sheets. */
+export const isHandheld = () =>
+  typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+
+/** Swaps a spritesheet for its half-size copy (scripts/make-mobile-sheets.mjs). */
+const forDevice = (asset: SharedAsset): SharedAsset =>
+  isHandheld() && asset.src.endsWith(".json")
+    ? { ...asset, src: asset.src.replace(/\.json$/, "@0.5x.json"), fullSrc: asset.src }
+    : asset;
 
 const sharedAssets = sceneAssetsManifest.bundles[0].assets as SharedAsset[];
 const folderOf = (src: string) => src.split("/")[3] ?? "";
@@ -368,11 +378,11 @@ export const coreAssetsManifest: AssetsManifest = {
  */
 export function onDemandAssets(scene?: unknown): SharedAsset[] {
   const assets = sharedAssets.filter(isOnDemand);
-  if (scene === undefined) return assets;
+  if (scene === undefined) return assets.map(forDevice);
   const text = JSON.stringify(scene);
   return assets.filter(({ alias, src }) => {
     const folder = folderOf(src);
     const usesAnimation = ON_DEMAND_FOLDERS.has(folder) && new RegExp(`"${folder}(-\\d{3})?"`).test(text);
     return usesAnimation || text.includes(`"${alias}"`) || text.includes(`"${src}"`);
-  });
+  }).map(forDevice);
 }
