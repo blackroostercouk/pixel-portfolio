@@ -121,7 +121,7 @@ type BubbleRuntime = {
   baseX: number;
   baseY: number;
   /** Where a bubble with nobody to follow belongs. */
-  homeX?: number;
+  home?: { x: number; y: number };
   baseWidth: number;
   baseHeight: number;
   followSprite: Sprite | null;
@@ -4561,15 +4561,19 @@ export class PixelSceneController {
       return;
     }
 
-    // With nobody to follow, the bubble stays where the scene first put it.
-    bubble.homeX ??= bubble.baseX;
-    let targetX = targetSprite ? targetSprite.position.x + bubble.offsetX : bubble.homeX;
+    // With nobody to follow, the bubble holds its place on the screen while the
+    // scene is dragged underneath it.
+    const parent = bubble.sprite.parent;
+    bubble.home ??= { x: bubble.baseX, y: bubble.baseY };
+    const scale = parent?.worldTransform.a || 1;
+    let targetX = targetSprite
+      ? targetSprite.position.x + bubble.offsetX
+      : bubble.home.x - this.look.x / scale;
     const targetY = targetSprite
       ? targetSprite.position.y - Math.abs(targetSprite.height) + bubble.offsetY
-      : bubble.baseY;
+      : bubble.home.y - this.look.y / scale;
 
-    // Stay on screen when that spot is out of view, as on a phone looked around.
-    const parent = bubble.sprite.parent;
+    // A speaker dragged out of view still gets their words on screen.
     if (parent && this.app) {
       const half = bubble.sprite.width / 2 + 6;
       const left = parent.toLocal({ x: 0, y: 0 }).x + half;
