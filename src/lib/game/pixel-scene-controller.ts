@@ -120,8 +120,8 @@ type BubbleRuntime = {
   displayedTextLength: number;
   baseX: number;
   baseY: number;
-  /** Where a bubble with nobody to follow belongs. */
-  home?: { x: number; y: number };
+  /** How far it was moved sideways to open on screen. */
+  nudge?: number;
   baseWidth: number;
   baseHeight: number;
   followSprite: Sprite | null;
@@ -311,6 +311,30 @@ function createLaptopClip(direction: "close" | "open"): AnimationClip {
     loop: false,
   };
 }
+
+// Leaving the main scene: the character puts the laptop on the bench, stands up and
+// puts the raincoat on. The frames share one canvas, lined up with the seated art.
+const LEAVE_FRAMES = Array.from(
+  { length: 125 },
+  (_, index) => `/assets/scene/character-leave/${index.toString().padStart(3, "0")}.webp`,
+);
+const LEAVE_FRAME_MS = 80;
+const LEAVE_HOLD_MS = 1000; // on the last frame, before the scene changes
+// Standing up is drawn slowly, so those frames go by quicker.
+const LEAVE_STAND_FRAMES = { from: 28, to: 63 };
+const LEAVE_STAND_FRAME_MS = 55;
+/** When each frame ends, in ms from the start. */
+const LEAVE_FRAME_ENDS = LEAVE_FRAMES.reduce<number[]>((ends, _, index) => {
+  const standing = index >= LEAVE_STAND_FRAMES.from && index < LEAVE_STAND_FRAMES.to;
+  return [...ends, (ends[index - 1] ?? 0) + (standing ? LEAVE_STAND_FRAME_MS : LEAVE_FRAME_MS)];
+}, []);
+// The canvas against the seated sprite: its size, and where the sprite's feet are in it.
+const LEAVE_WIDTH = 1.9003;
+const LEAVE_HEIGHT = 1.2119;
+const LEAVE_ANCHOR = { x: 0.4856, y: 0.9681 };
+// From this frame the raincoat is in his hands, so it leaves the bench.
+const LEAVE_COAT_FRAME = 65;
+const LEAVE_COAT_SPRITE_ID = "raincot-1786797810954";
 
 function createVinylTurningClip(): AnimationClip {
   const frames = Array.from({ length: 36 }, (_, index) => {
@@ -724,7 +748,14 @@ export class PixelSceneController {
   private actorEntities: UpdatableActor[] = [];
   /** How far the visitor has dragged the view from the centre, in screen pixels. */
   private look = { x: 0, y: 0 };
+  private leave: {
+    sprite: Sprite;
+    elapsed: number;
+    done: (finished: boolean) => void;
+  } | null = null;
+  private leaveFrames: Promise<unknown> | null = null;
   private laptop: {
+    sprite: Sprite;
     animator: SpriteAnimator;
     idle: AnimationClip;
     state: "typing" | "closing" | "closed" | "opening";
@@ -990,6 +1021,13 @@ export class PixelSceneController {
     this.actorEntities = [];
     this.environmentAnimators = [];
     this.laptop = null;
+    this.leave?.done(false);
+    this.leave = null;
+    if (this.leaveFrames) {
+      // About 100 MB of pictures: let go once nothing draws them any more.
+      this.leaveFrames = null;
+      setTimeout(() => void Assets.unload(LEAVE_FRAMES), 500);
+    }
     this.look = { x: 0, y: 0 };
     this.effectSystems = [];
     this.characterEntity = null;
@@ -3426,7 +3464,11 @@ export class PixelSceneController {
     // Kept on screen, text included, for objects that reach past an edge.
     const margin = Math.max(36, this.hoverHint.graphic.width / 2 + 8) * this.world.scale.x;
     const top = this.world.toLocal({
-      x: Math.min(Math.max(bounds.x + bounds.width / 2, margin), this.app.screen.width - margin),
+      // An object dragged out of view takes its label with it.
+      x:
+        bounds.x + bounds.width < 0 || bounds.x > this.app.screen.width
+          ? bounds.x + bounds.width / 2
+          : Math.min(Math.max(bounds.x + bounds.width / 2, margin), this.app.screen.width - margin),
       y: Math.max(bounds.y, 80 * this.world.scale.y),
     });
     this.hoverHint.graphic.position.set(
@@ -3670,16 +3712,86 @@ export class PixelSceneController {
     this.environmentAnimators.push(animator);
 
     if (clip.id === "character-idle") {
-      this.laptop = { animator, idle: effectiveClip, state: "typing", elapsed: 0, held: false };
+      this.laptop = { animator, sprite, idle: effectiveClip, state: "typing", elapsed: 0, held: false };
     }
 
     return sprite;
   }
 
+  /** Fetches the leaving animation ahead of time, so it starts without a wait. */
+  preloadLeave() {
+    if (!this.laptop) return Promise.resolve();
+    this.leaveFrames ??= Assets.load(LEAVE_FRAMES);
+    return this.leaveFrames;
+  }
+
+  /**
+   * Plays the seated character getting up to leave, if this scene has one.
+   * Resolves false if the scene was torn down first.
+   */
+  async playLeave(): Promise<boolean> {
+    const laptop = this.laptop;
+    if (!laptop || this.isLayoutModeEnabled || this.leave) return true;
+    try {
+      await this.preloadLeave();
+    } catch (error) {
+      console.error(error);
+      return true;
+    }
+    if (this.laptop !== laptop) return false;
+    if (this.leave) return true; // asked twice while loading
+
+    const seated = laptop.sprite;
+    const sprite = new Sprite(Assets.get(LEAVE_FRAMES[0]) as Texture);
+    sprite.anchor.set(LEAVE_ANCHOR.x, LEAVE_ANCHOR.y);
+    sprite.position.copyFrom(seated.position);
+    sprite.width = Math.abs(seated.width) * LEAVE_WIDTH;
+    sprite.height = Math.abs(seated.height) * LEAVE_HEIGHT;
+    sprite.zIndex = seated.zIndex;
+    seated.parent?.addChild(sprite);
+    seated.visible = false;
+
+    return new Promise((done) => {
+      this.leave = { sprite, elapsed: 0, done };
+    });
+  }
+
+  /** For trying the animation out: plays it, and the next call sits him back down. */
+  toggleLeave() {
+    const leave = this.leave;
+    if (!leave) {
+      void this.playLeave();
+      return;
+    }
+    this.leave = null;
+    leave.done(false);
+    leave.sprite.destroy();
+    if (this.laptop) this.laptop.sprite.visible = true;
+    const coat = this.layoutEditableSpritesById.get(LEAVE_COAT_SPRITE_ID)?.sprite;
+    if (coat) coat.visible = true;
+  }
+
+  private updateLeave(deltaMs: number) {
+    const leave = this.leave;
+    if (!leave || leave.sprite.destroyed) return;
+    const before = leave.elapsed;
+    leave.elapsed += deltaMs;
+
+    const next = LEAVE_FRAME_ENDS.findIndex((ends) => leave.elapsed < ends);
+    const index = next === -1 ? LEAVE_FRAMES.length - 1 : next;
+    leave.sprite.texture = Assets.get(LEAVE_FRAMES[index]) as Texture;
+    const coat = this.layoutEditableSpritesById.get(LEAVE_COAT_SPRITE_ID)?.sprite;
+    if (coat && index >= LEAVE_COAT_FRAME) coat.visible = false;
+
+    const played = LEAVE_FRAME_ENDS[LEAVE_FRAME_ENDS.length - 1];
+    const end = played + LEAVE_HOLD_MS;
+    if (before < end && leave.elapsed >= end) leave.done(true);
+  }
+
   /** Shuts the laptop and keeps it shut. Returns how long until it is closed. */
   closeLaptop() {
     const laptop = this.laptop;
-    if (!laptop || this.isLayoutModeEnabled) return 0;
+    if (!laptop || this.isLayoutModeEnabled || this.leave) return 0;
     laptop.held = true;
     const duration = 36 * LAPTOP_FRAME_MS;
     if (laptop.state === "closed") return 0;
@@ -3822,6 +3934,7 @@ export class PixelSceneController {
       animator.update(deltaMs);
     }
     this.updateLaptop(deltaMs);
+    this.updateLeave(deltaMs);
 
     for (const entity of this.actorEntities) {
       entity.update(deltaMs);
@@ -4555,31 +4668,31 @@ export class PixelSceneController {
 
   private syncBubbleToTarget(target: BubbleTarget) {
     const bubble = this.getBubbleRuntime(target);
-    const targetSprite = bubble.followSprite;
+    // The seated character of a built scene speaks too, though nothing else follows him.
+    const targetSprite =
+      bubble.followSprite ?? (target === "character" ? (this.laptop?.sprite ?? null) : null);
 
     if (!bubble.sprite) {
       return;
     }
 
-    // With nobody to follow, the bubble holds its place on the screen while the
-    // scene is dragged underneath it.
-    const parent = bubble.sprite.parent;
-    bubble.home ??= { x: bubble.baseX, y: bubble.baseY };
-    const scale = parent?.worldTransform.a || 1;
-    let targetX = targetSprite
-      ? targetSprite.position.x + bubble.offsetX
-      : bubble.home.x - this.look.x / scale;
+    // The bubble sits over the speaker's head and moves with the scene, like any object.
+    let targetX = targetSprite ? targetSprite.position.x + bubble.offsetX : bubble.baseX;
     const targetY = targetSprite
       ? targetSprite.position.y - Math.abs(targetSprite.height) + bubble.offsetY
-      : bubble.home.y - this.look.y / scale;
+      : bubble.baseY;
 
-    // A speaker dragged out of view still gets their words on screen.
-    if (parent && this.app) {
+    // If it would open cut off, or out of sight, it is moved into view once, then left alone.
+    const parent = bubble.sprite.parent;
+    if (bubble.state !== "hidden" && bubble.nudge === undefined && parent && this.app) {
       const half = bubble.sprite.width / 2 + 6;
       const left = parent.toLocal({ x: 0, y: 0 }).x + half;
       const right = parent.toLocal({ x: this.app.screen.width, y: 0 }).x - half;
-      targetX = left > right ? (left + right) / 2 : Math.max(left, Math.min(right, targetX));
+      const inView =
+        left > right ? (left + right) / 2 : Math.max(left, Math.min(right, targetX));
+      bubble.nudge = inView - targetX;
     }
+    targetX += bubble.nudge ?? 0;
 
     bubble.baseX = targetX;
     bubble.baseY = targetY;
@@ -4621,6 +4734,7 @@ export class PixelSceneController {
       this.hideBubble("character");
     }
 
+    bubble.nudge = undefined;
     bubbleSprite.visible = true;
     bubbleSprite.alpha = 0;
     bubble.state = "fadingIn";
