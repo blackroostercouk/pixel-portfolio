@@ -1,11 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { InspectView } from "@/components/game-ui/inspect-view";
 import type { GameInventoryItemDefinition } from "@/lib/game/core/game-schema";
-import {
-  animateItemInfoModalIn,
-  animateItemInfoModalOut,
-} from "@/lib/game/ui/inventory-animations";
 
 type ItemInfoModalProps = {
   isOpen: boolean;
@@ -13,119 +10,27 @@ type ItemInfoModalProps = {
   onClose: () => void;
 };
 
-export function ItemInfoModal({
-  isOpen,
-  item,
-  onClose,
-}: ItemInfoModalProps) {
-  const modalRef = useRef<HTMLDivElement | null>(null);
-  const [isMounted, setIsMounted] = useState(isOpen);
-  const [showAlternatePreview, setShowAlternatePreview] = useState(false);
+export function ItemInfoModal({ isOpen, item, onClose }: ItemInfoModalProps) {
+  if (!isOpen || !item) return null;
+  // Remounts for each item, so it always starts on its front.
+  return <ItemInspect key={item.id} item={item} onClose={onClose} />;
+}
 
-  useEffect(() => {
-    setShowAlternatePreview(false);
-  }, [item?.id, isOpen]);
-
-  useEffect(() => {
-    if (isOpen) {
-      setIsMounted(true);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const modal = modalRef.current;
-
-    if (!modal || !isMounted) {
-      return;
-    }
-
-    if (isOpen) {
-      const tween = animateItemInfoModalIn(modal);
-      return () => {
-        tween.kill();
-      };
-    }
-
-    const tween = animateItemInfoModalOut(modal, () => {
-      setIsMounted(false);
-    });
-
-    return () => {
-      tween.kill();
-    };
-  }, [isMounted, isOpen]);
-
-  if (!isMounted || !item) {
-    return null;
-  }
-
-  const hasAlternatePreview = Boolean(item.alternatePreviewSrc);
+function ItemInspect({ item, onClose }: { item: GameInventoryItemDefinition; onClose: () => void }) {
+  const [isTurned, setIsTurned] = useState(false);
+  const back = item.alternatePreviewSrc;
 
   return (
-    <div className="item-info-modal-backdrop" onClick={onClose}>
-      <div
-        ref={modalRef}
-        className="item-info-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="item-info-modal-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <button
-          type="button"
-          className="item-info-modal__close"
-          aria-label="Close item details"
-          onClick={onClose}
-        />
-
-        <img
-          className="item-info-modal__frame"
-          src="/assets/ui/modal_empty.webp"
-          alt=""
-          aria-hidden="true"
-        />
-
-        <button
-          type="button"
-          className={`item-info-modal__preview${hasAlternatePreview ? " is-interactive" : ""}`}
-          onClick={() => {
-            if (!hasAlternatePreview) {
-              return;
-            }
-
-            setShowAlternatePreview((current) => !current);
-          }}
-          aria-label={
-            hasAlternatePreview
-              ? `Toggle ${item.label} preview`
-              : `${item.label} preview`
-          }
-        >
-          <img
-            className={`item-info-modal__preview-image${
-              showAlternatePreview ? " is-hidden" : " is-visible"
-            }`}
-            src={item.previewSrc}
-            alt={item.label}
-          />
-          {hasAlternatePreview ? (
-            <img
-              className={`item-info-modal__preview-image item-info-modal__preview-image--alternate${
-                showAlternatePreview ? " is-visible" : " is-hidden"
-              }`}
-              src={item.alternatePreviewSrc}
-              alt={`${item.label} alternate view`}
-            />
-          ) : null}
-        </button>
-
-        <div className="item-info-modal__content">
-          <h2 id="item-info-modal-title" className="item-info-modal__title font-pixel">
-            {item.title}
-          </h2>
-          <p className="item-info-modal__description">{item.description}</p>
-        </div>
-      </div>
-    </div>
+    <InspectView
+      images={[
+        { src: item.previewSrc, alt: item.label, visible: !isTurned },
+        ...(back ? [{ src: back, alt: `${item.label}, other side`, visible: isTurned }] : []),
+      ]}
+      title={item.title}
+      text={item.description}
+      hint={back ? "Click to turn it over" : undefined}
+      onObjectClick={back ? () => setIsTurned((current) => !current) : undefined}
+      onClose={onClose}
+    />
   );
 }

@@ -321,6 +321,10 @@ export type SceneSpriteInteractionConfig = {
   animTriggerItemId?: string; // registry item id that also triggers the click animation
   moveAction?: SceneMoveActionConfig;
   onComplete?: SceneCompleteActionConfig;
+  /** Shown over the object while the pointer is on it. */
+  hoverText?: string;
+  /** Clicking looks through a telescope at this picture. */
+  telescopeImageSrc?: string;
   dialogue?: SceneDialogueConfig;
   sequence?: SceneSequenceConfig;
   hasYesNo?: boolean;

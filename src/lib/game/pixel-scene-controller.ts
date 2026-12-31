@@ -120,6 +120,8 @@ type BubbleRuntime = {
   displayedTextLength: number;
   baseX: number;
   baseY: number;
+  /** Where a bubble with nobody to follow belongs. */
+  homeX?: number;
   baseWidth: number;
   baseHeight: number;
   followSprite: Sprite | null;
@@ -222,13 +224,13 @@ const ACTION_MENU_ICON_HOVER_SCALE = 1.08;
 const CHARACTER_TYPING_STEP_MS = 42;
 const DEFAULT_CHARACTER_BUBBLE_MESSAGE = "Hi, my name is Kenan.";
 const SIGN_HINT_MESSAGE = "You'll need to solve the puzzle before moving on to the next stage.";
-const CHARACTER_BUBBLE_MIN_WIDTH = 250;
-const CHARACTER_BUBBLE_MAX_WIDTH = 390;
-const CHARACTER_BUBBLE_MIN_HEIGHT = 92;
-const CHARACTER_BUBBLE_MAX_HEIGHT = 186;
-const CHARACTER_BUBBLE_HORIZONTAL_PADDING = 48;
-const CHARACTER_BUBBLE_VERTICAL_PADDING = 38;
-const CHARACTER_BUBBLE_TAIL_ALLOWANCE = 18;
+const CHARACTER_BUBBLE_MIN_WIDTH = 320;
+const CHARACTER_BUBBLE_MAX_WIDTH = 500;
+const CHARACTER_BUBBLE_MIN_HEIGHT = 118;
+const CHARACTER_BUBBLE_MAX_HEIGHT = 240;
+const CHARACTER_BUBBLE_HORIZONTAL_PADDING = 62;
+const CHARACTER_BUBBLE_VERTICAL_PADDING = 48;
+const CHARACTER_BUBBLE_TAIL_ALLOWANCE = 23;
 const CHARACTER_BUBBLE_TEXT_Y_RATIO = 0.54;
 const WALKABLE_GROUND_MIN_Y = 930;
 const WALKABLE_GROUND_MAX_Y = 1078;
@@ -289,6 +291,24 @@ function createCharacterIdleClip(): AnimationClip {
     id: "character-idle",
     frames,
     loop: true,
+  };
+}
+
+// The character shuts the laptop when the phone comes out, and opens it again once
+// the phone is put away. There is no opening animation: it is the closing one backwards.
+const LAPTOP_FRAME_MS = 55;
+const LAPTOP_REOPEN_MS = 600;
+
+function createLaptopClip(direction: "close" | "open"): AnimationClip {
+  const frames = Array.from({ length: 36 }, (_, index) => ({
+    texture: Assets.get(`character-close-laptop-${index.toString().padStart(3, "0")}`) as Texture,
+    durationMs: LAPTOP_FRAME_MS,
+  }));
+
+  return {
+    id: `character-${direction}-laptop`,
+    frames: direction === "close" ? frames : frames.reverse(),
+    loop: false,
   };
 }
 
@@ -702,6 +722,16 @@ export class PixelSceneController {
   private customLightsById = new Map<string, CustomLightRuntime>();
   private runtimeSmokeSystemsById = new Map<string, SceneThreeChimneySmokeSystem>();
   private actorEntities: UpdatableActor[] = [];
+  /** How far the visitor has dragged the view from the centre, in screen pixels. */
+  private look = { x: 0, y: 0 };
+  private laptop: {
+    animator: SpriteAnimator;
+    idle: AnimationClip;
+    state: "typing" | "closing" | "closed" | "opening";
+    elapsed: number;
+    /** Stays shut until openLaptop(). */
+    held: boolean;
+  } | null = null;
   private environmentAnimators: UpdatableActor[] = [];
   private effectSystems: UpdatableActor[] = [];
   private characterEntity: SceneActorEntity<"idle" | "closeLaptop" | "standUp" | "walk" | "exit"> | null = null;
@@ -732,8 +762,8 @@ export class PixelSceneController {
     displayedTextLength: 0,
     baseX: 960,
     baseY: 580,
-    baseWidth: 250,
-    baseHeight: 92,
+    baseWidth: 320,
+    baseHeight: 118,
     followSprite: null,
     offsetX: 48,
     offsetY: -18,
@@ -759,7 +789,7 @@ export class PixelSceneController {
   private activeCharacterBubbleOverrideMessage: string | null = null;
   private actionMenuIcons: ActionMenuIconRuntime[] = [];
   private hoveredSpriteId: string | null = null;
-  private hoverHint: { kind: HoverHintKind; graphic: ReturnType<typeof createHoverHint> } | null = null;
+  private hoverHint: { kind: HoverHintKind; label: string; graphic: ReturnType<typeof createHoverHint> } | null = null;
   private hoverHintElapsedMs = 0;
   private actionMenuIconsState: ActionMenuIconsState = "hidden";
   private actionMenuIconsElapsedMs = 0;
@@ -859,6 +889,7 @@ export class PixelSceneController {
 
     this.app = app;
     host.appendChild(app.canvas);
+    app.canvas.addEventListener("pointerdown", this.handleLookStart);
 
     await this.loadAssets();
     this.buildScene();
@@ -877,10 +908,55 @@ export class PixelSceneController {
     this.app.renderer.resize(safeWidth, safeHeight);
     this.ditherFilter?.setResolution(safeWidth, safeHeight);
 
-    const layout = calculateCoverLayout(safeWidth, safeHeight);
-    this.world.scale.set(layout.scale);
-    this.world.position.set(layout.offsetX, layout.offsetY);
+    this.world.scale.set(calculateCoverLayout(safeWidth, safeHeight).scale);
+    this.placeCamera();
   }
+
+  /** Centres the scene, moved by wherever the visitor has dragged it, never past its edges. */
+  private placeCamera() {
+    if (!this.app || !this.world) return;
+    const { width, height } = this.app.screen;
+    const layout = calculateCoverLayout(width, height);
+    // How far the centred scene can move before an edge would show.
+    const roomX = -layout.offsetX;
+    const roomY = -layout.offsetY;
+    this.look.x = Math.max(-roomX, Math.min(roomX, this.look.x));
+    this.look.y = Math.max(-roomY, Math.min(roomY, this.look.y));
+    this.world.position.set(layout.offsetX + this.look.x, layout.offsetY + this.look.y);
+  }
+
+  // A finger held on the scene and dragged looks around the parts a small screen cuts off.
+  private readonly handleLookStart = (down: PointerEvent) => {
+    if (down.pointerType === "mouse" || !down.isPrimary || this.isLayoutModeEnabled) return;
+    let last = { x: down.clientX, y: down.clientY };
+    let dragging = false;
+
+    const move = (event: PointerEvent) => {
+      if (event.pointerId !== down.pointerId) return;
+      // A tap that wobbles is still a tap.
+      if (!dragging && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 10) return;
+      // A drag must not also tap what it started or ended on.
+      if (!dragging && this.app) this.app.stage.interactiveChildren = false;
+      dragging = true;
+      this.look.x += event.clientX - last.x;
+      this.look.y += event.clientY - last.y;
+      last = { x: event.clientX, y: event.clientY };
+      this.placeCamera();
+    };
+    const end = (event: PointerEvent) => {
+      if (event.pointerId !== down.pointerId) return;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      // After Pixi has dealt with this release.
+      setTimeout(() => {
+        if (this.app?.stage) this.app.stage.interactiveChildren = true;
+      });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
 
   syncSceneState(state: Pick<GameState, "hiddenSceneObjectIds" | "flags">) {
     for (const [objectId, sprite] of this.environmentSpritesById.entries()) {
@@ -913,6 +989,8 @@ export class PixelSceneController {
 
     this.actorEntities = [];
     this.environmentAnimators = [];
+    this.laptop = null;
+    this.look = { x: 0, y: 0 };
     this.effectSystems = [];
     this.characterEntity = null;
     this.rainSystem?.destroy();
@@ -962,8 +1040,8 @@ export class PixelSceneController {
       displayedTextLength: 0,
       baseX: 960,
       baseY: 580,
-      baseWidth: 250,
-      baseHeight: 92,
+      baseWidth: 320,
+      baseHeight: 118,
       followSprite: null,
       offsetX: 48,
       offsetY: -18,
@@ -2567,8 +2645,8 @@ export class PixelSceneController {
       "bubble",
       960,
       580,
-      250,
-      92,
+      320,
+      118,
       true,
     );
     const catBubble = this.createBubbleSprite(
@@ -2991,7 +3069,8 @@ export class PixelSceneController {
           (config.interaction?.sequence && config.interaction.sequence.trigger !== "dialogue") ||
           moveTrigger === "item" ||
           completeTrigger === "click" ||
-          completeTrigger === "item"
+          completeTrigger === "item" ||
+          config.interaction?.telescopeImageSrc
         ) {
           this.handleObjectActionMenuClick(config.id, event);
           event.stopPropagation();
@@ -3151,6 +3230,7 @@ export class PixelSceneController {
       resolvedInteraction.animTriggerItemId !== undefined ||
       resolvedInteraction.moveAction !== undefined ||
       resolvedInteraction.onComplete !== undefined ||
+      resolvedInteraction.telescopeImageSrc !== undefined ||
       resolvedInteraction.dialogue !== undefined ||
       resolvedInteraction.sequence !== undefined ||
       resolvedInteraction.spotifyUrl !== undefined
@@ -3217,6 +3297,8 @@ export class PixelSceneController {
     const layoutConfig = this.layoutEditableSpritesById.get(spriteId)?.config.interaction;
 
     return {
+      // Saving writes this back, so a field not named below must not be lost.
+      ...layoutConfig,
       clickable: layoutConfig?.clickable ?? baseConfig.clickable,
       hasInfo: layoutConfig?.hasInfo ?? baseConfig.hasInfo,
       hasDrawer: layoutConfig?.hasDrawer ?? baseConfig.hasDrawer,
@@ -3247,6 +3329,7 @@ export class PixelSceneController {
       animTriggerItemId: layoutConfig?.animTriggerItemId,
       moveAction: layoutConfig?.moveAction,
       onComplete: layoutConfig?.onComplete,
+      telescopeImageSrc: layoutConfig?.telescopeImageSrc,
       dialogue: layoutConfig?.dialogue,
       sequence: layoutConfig?.sequence,
       spotifyUrl: layoutConfig?.spotifyUrl,
@@ -3274,7 +3357,8 @@ export class PixelSceneController {
       interaction?.dialogue !== undefined ||
       (interaction?.sequence && interaction.sequence.trigger !== "dialogue") ||
       completeTrigger === "click" ||
-      completeTrigger === "item"
+      completeTrigger === "item" ||
+      !!interaction?.telescopeImageSrc
     );
   }
 
@@ -3306,6 +3390,7 @@ export class PixelSceneController {
       interaction?.youtubeUrl ||
       interaction?.moveAction ||
       interaction?.onComplete ||
+      interaction?.telescopeImageSrc ||
       interaction?.acceptedCollectibleItemId ||
       interaction?.slots?.length ||
       interaction?.clickAnimateFrames?.length ||
@@ -3321,26 +3406,27 @@ export class PixelSceneController {
       !this.isLayoutModeEnabled && !this.sequence && this.actionMenuIconsState === "hidden";
     const kind = spriteId && idle ? this.getHoverHintKind(spriteId) : null;
 
+    const label = entry?.config.interaction?.hoverText ?? "";
+
     // A rebuilt scene destroys the old world and the badge with it.
-    if (this.hoverHint && (this.hoverHint.kind !== kind || this.hoverHint.graphic.destroyed)) {
-      if (!this.hoverHint.graphic.destroyed) this.hoverHint.graphic.destroy();
+    const stale = this.hoverHint && (this.hoverHint.kind !== kind || this.hoverHint.label !== label);
+    if (this.hoverHint && (stale || this.hoverHint.graphic.destroyed)) {
+      if (!this.hoverHint.graphic.destroyed) this.hoverHint.graphic.destroy({ children: true });
       this.hoverHint = null;
     }
     if (!kind || !entry || !this.world || !this.app) return;
 
     if (!this.hoverHint) {
-      this.hoverHint = { kind, graphic: createHoverHint(kind) };
+      this.hoverHint = { kind, label, graphic: createHoverHint(kind, label) };
       this.world.addChild(this.hoverHint.graphic);
     }
 
     this.hoverHintElapsedMs += deltaMs;
     const bounds = entry.sprite.getBounds();
+    // Kept on screen, text included, for objects that reach past an edge.
+    const margin = Math.max(36, this.hoverHint.graphic.width / 2 + 8) * this.world.scale.x;
     const top = this.world.toLocal({
-      // Kept on screen for objects that reach past an edge.
-      x: Math.min(
-        Math.max(bounds.x + bounds.width / 2, 36 * this.world.scale.x),
-        this.app.screen.width - 36 * this.world.scale.x,
-      ),
+      x: Math.min(Math.max(bounds.x + bounds.width / 2, margin), this.app.screen.width - margin),
       y: Math.max(bounds.y, 80 * this.world.scale.y),
     });
     this.hoverHint.graphic.position.set(
@@ -3583,7 +3669,54 @@ export class PixelSceneController {
     animator.play(effectiveClip);
     this.environmentAnimators.push(animator);
 
+    if (clip.id === "character-idle") {
+      this.laptop = { animator, idle: effectiveClip, state: "typing", elapsed: 0, held: false };
+    }
+
     return sprite;
+  }
+
+  /** Shuts the laptop and keeps it shut. Returns how long until it is closed. */
+  closeLaptop() {
+    const laptop = this.laptop;
+    if (!laptop || this.isLayoutModeEnabled) return 0;
+    laptop.held = true;
+    const duration = 36 * LAPTOP_FRAME_MS;
+    if (laptop.state === "closed") return 0;
+    if (laptop.state === "closing") return duration - laptop.elapsed;
+
+    // Caught half open, it shuts again from where it is.
+    const from = laptop.state === "opening" ? Math.max(0, duration - laptop.elapsed) : 0;
+    laptop.state = "closing";
+    laptop.elapsed = from;
+    laptop.animator.forcePlay(createLaptopClip("close"));
+    laptop.animator.update(from);
+    return duration - from;
+  }
+
+  /** Lets the character open it again, shortly. */
+  openLaptop() {
+    if (!this.laptop) return;
+    this.laptop.held = false;
+    if (this.laptop.state === "closed") this.laptop.elapsed = 0;
+  }
+
+  private updateLaptop(deltaMs: number) {
+    const laptop = this.laptop;
+    if (!laptop || laptop.state === "typing") return;
+    laptop.elapsed += deltaMs;
+
+    if (laptop.state === "closing" && laptop.elapsed >= 36 * LAPTOP_FRAME_MS) {
+      laptop.state = "closed";
+      laptop.elapsed = 0;
+    } else if (laptop.state === "closed" && !laptop.held && laptop.elapsed >= LAPTOP_REOPEN_MS) {
+      laptop.state = "opening";
+      laptop.elapsed = 0;
+      laptop.animator.forcePlay(createLaptopClip("open"));
+    } else if (laptop.state === "opening" && laptop.elapsed >= 36 * LAPTOP_FRAME_MS) {
+      laptop.state = "typing";
+      laptop.animator.forcePlay(laptop.idle);
+    }
   }
 
   private createSceneTwoCharacterSprite(config: SceneSpriteConfig) {
@@ -3688,6 +3821,7 @@ export class PixelSceneController {
     for (const animator of this.environmentAnimators) {
       animator.update(deltaMs);
     }
+    this.updateLaptop(deltaMs);
 
     for (const entity of this.actorEntities) {
       entity.update(deltaMs);
@@ -4402,16 +4536,16 @@ export class PixelSceneController {
         style: new TextStyle({
           fill: "#3a2415",
           fontFamily: "Pixelify Sans",
-          fontSize: 16,
+          fontSize: 21,
           fontWeight: "600",
-          lineHeight: 18,
+          lineHeight: 24,
           wordWrap: true,
-          wordWrapWidth: 215,
+          wordWrapWidth: 258,
         }),
       });
       text.label = `${label}-text`;
       text.anchor.set(0.5, 0.5);
-      text.position.set(x, y - 50);
+      text.position.set(x, y - 64);
       text.alpha = 0;
       text.visible = false;
     }
@@ -4423,12 +4557,25 @@ export class PixelSceneController {
     const bubble = this.getBubbleRuntime(target);
     const targetSprite = bubble.followSprite;
 
-    if (!bubble.sprite || !targetSprite) {
+    if (!bubble.sprite) {
       return;
     }
 
-    const targetX = targetSprite.position.x + bubble.offsetX;
-    const targetY = targetSprite.position.y - Math.abs(targetSprite.height) + bubble.offsetY;
+    // With nobody to follow, the bubble stays where the scene first put it.
+    bubble.homeX ??= bubble.baseX;
+    let targetX = targetSprite ? targetSprite.position.x + bubble.offsetX : bubble.homeX;
+    const targetY = targetSprite
+      ? targetSprite.position.y - Math.abs(targetSprite.height) + bubble.offsetY
+      : bubble.baseY;
+
+    // Stay on screen when that spot is out of view, as on a phone looked around.
+    const parent = bubble.sprite.parent;
+    if (parent && this.app) {
+      const half = bubble.sprite.width / 2 + 6;
+      const left = parent.toLocal({ x: 0, y: 0 }).x + half;
+      const right = parent.toLocal({ x: this.app.screen.width, y: 0 }).x - half;
+      targetX = left > right ? (left + right) / 2 : Math.max(left, Math.min(right, targetX));
+    }
 
     bubble.baseX = targetX;
     bubble.baseY = targetY;
@@ -4496,7 +4643,8 @@ export class PixelSceneController {
 
       if (target === "character" && fullText) {
         this.configureCharacterBubbleLayout(fullText);
-        bubble.visibleDurationMs = Math.max(1600, fullText.length * CHARACTER_TYPING_STEP_MS + 600);
+        // The time to type it out, then time to read it: longer lines stay longer.
+        bubble.visibleDurationMs = fullText.length * (CHARACTER_TYPING_STEP_MS + 40) + 2500;
       } else {
         bubble.visibleDurationMs = BUBBLE_VISIBLE_MS;
       }

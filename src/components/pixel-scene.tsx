@@ -1,8 +1,8 @@
 "use client";
 
 import { RAIN_SLIDER_DEFAULTS, toRainLayerPatch, type RainLayerSettings } from "@/lib/game/effects/rain-config";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { Directions, Expand, Grid3x3, Logout, Volume, Volume3 } from "pixelarticons/react";
+import { useEffect, useRef, useState, type ChangeEvent, useCallback } from "react";
+import { Directions, Expand, Grid3x3, Logout, Smartphone, Volume, Volume3 } from "pixelarticons/react";
 import Link from "@tiptap/extension-link";
 import StarterKit from "@tiptap/starter-kit";
 import { useEditor } from "@tiptap/react";
@@ -17,6 +17,9 @@ import { useInfoModal } from "@/lib/game/hooks/use-info-modal";
 import { useSceneLayoutEditor } from "@/lib/game/hooks/use-scene-layout-editor";
 import { DEFAULT_VIGNETTE_STRENGTH } from "@/lib/game/hooks/use-scene-layout-editor";
 import { LayoutPanel } from "@/components/game-ui/layout-panel";
+import { PortfolioEditor } from "@/components/game-ui/portfolio-editor";
+import { TelescopeView } from "@/components/game-ui/telescope-view";
+import { PhonePortfolio } from "@/components/game-ui/phone-portfolio";
 import { LayoutInfoModal } from "@/components/game-ui/layout-info-modal";
 import { InfoEditor } from "@/components/game-ui/info-editor";
 import { DrawerEditor } from "@/components/game-ui/drawer-editor";
@@ -108,6 +111,24 @@ export function PixelScene() {
   const [isLightingEnabled, setIsLightingEnabled] = useState(true);
   const [isLayoutModeEnabled, setIsLayoutModeEnabled] = useState(false);
   const [isMapOpen, setIsMapOpen] = useState(false);
+  const [telescopeSrc, setTelescopeSrc] = useState<string | null>(null);
+  const [isPortfolioOpen, setIsPortfolioOpen] = useState(false);
+  const [isPortfolioEditorOpen, setIsPortfolioEditorOpen] = useState(false);
+  // Where the character sits with a laptop, it is shut before the phone comes up.
+  const phoneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openPortfolio = () => {
+    if (phoneTimerRef.current) return;
+    const wait = controllerRef.current?.closeLaptop() ?? 0;
+    phoneTimerRef.current = setTimeout(() => {
+      phoneTimerRef.current = null;
+      setIsPortfolioOpen(true);
+    }, wait);
+  };
+  const closePortfolio = useCallback(() => {
+    setIsPortfolioOpen(false);
+    controllerRef.current?.openLaptop();
+  }, []);
+  useEffect(() => () => clearTimeout(phoneTimerRef.current ?? undefined), []);
   const [isInfoEditorOpen, setIsInfoEditorOpen] = useState(false);
   const [isDrawerEditorOpen, setIsDrawerEditorOpen] = useState(false);
   const [isCollectEditorOpen, setIsCollectEditorOpen] = useState(false);
@@ -561,6 +582,15 @@ export function PixelScene() {
         if (runDialogueRef.current(objectId)) return "";
         if (runSequenceRef.current("click", objectId)) return "";
         if (runCompleteActionRef.current(objectId, "click")) return "";
+
+        const telescopeImage = (
+          layout.latestLayoutSpritesRef.current.find((s) => s.id === objectId) ??
+          controllerRef.current?.getLayoutSpriteSnapshotById(objectId)
+        )?.interaction?.telescopeImageSrc;
+        if (telescopeImage) {
+          setTelescopeSrc(telescopeImage);
+          return "";
+        }
 
         const selectedItemId = selectedInventoryItemIdRef.current;
         if (!selectedItemId) return null;
@@ -1403,6 +1433,7 @@ export function PixelScene() {
             onOpenDrawerEditor={() => setIsDrawerEditorOpen(true)}
             onOpenCollectEditor={() => setIsCollectEditorOpen(true)}
             onOpenItemsRegistry={() => setIsItemsRegistryOpen(true)}
+            onOpenPortfolioEditor={() => setIsPortfolioEditorOpen(true)}
             onPreviewDialogue={(dialogueId) => startDialogue(dialogueId)}
           />
         ) : null}
@@ -1438,6 +1469,24 @@ export function PixelScene() {
           </div>
         ) : null}
       </div>
+
+      <button
+        type="button"
+        className="scene-icon-trigger scene-portfolio-trigger"
+        onClick={openPortfolio}
+        aria-label="Show my work"
+        title="My work"
+      >
+        <Smartphone aria-hidden="true" />
+      </button>
+
+      {telescopeSrc ? <TelescopeView src={telescopeSrc} onClose={() => setTelescopeSrc(null)} /> : null}
+      {isPortfolioOpen ? <PhonePortfolio
+          // Under a roof the phone stays dry, even if rain shows through the windows.
+          isRaining={isRainEnabled && !/\b(in|interior)$/i.test(layout.activeBuilderScene?.label.trim() ?? "")}
+          onClose={closePortfolio}
+        /> : null}
+      {isPortfolioEditorOpen ? <PortfolioEditor onClose={() => setIsPortfolioEditorOpen(false)} /> : null}
 
       <div className="scene-controls">
         <div className="scene-controls__top-row">

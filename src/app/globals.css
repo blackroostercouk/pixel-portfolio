@@ -144,6 +144,13 @@ a {
   transition: opacity 220ms ease;
 }
 
+/* Dragging looks around the scene, so the page must not scroll or select instead. */
+.scene-canvas-host {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .scene-canvas-host.is-ready {
   opacity: 1;
 }
@@ -2684,4 +2691,575 @@ a {
 /* Arrows are mouse-only (the wheels take the keyboard), so no focus ring on click. */
 .digit-lock__arrow {
   outline: none;
+}
+
+/* ── Phone portfolio ─────────────────────────────────────────────────────── */
+.scene-portfolio-trigger {
+  position: absolute;
+  top: clamp(12px, 2vw, 24px);
+  left: clamp(12px, 2vw, 24px);
+  z-index: 7;
+}
+
+/* Step aside while the editor panel takes the left edge. */
+.scene-workspace.is-layout-open ~ .scene-portfolio-trigger {
+  left: calc(min(340px, calc(100vw - 24px)) + clamp(12px, 2vw, 24px));
+}
+
+.phone-portfolio {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  container-type: size;
+}
+
+.phone-portfolio__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(3, 3, 4, 0.66);
+}
+
+.phone-portfolio .scene-grain { left: 0; }
+
+/* Same proportions as hand-phone.webp; the phone's centre stays mid-screen. */
+.phone-portfolio__stage {
+  --stage: min(363cqw, 170cqh);
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - var(--stage) * 0.4976);
+  width: var(--stage);
+  aspect-ratio: 1672 / 941;
+  pointer-events: none;
+}
+
+.phone-portfolio__lift,
+.phone-portfolio__still {
+  position: absolute;
+}
+
+/* Lines the sprite frames up with the high-resolution still. */
+.phone-portfolio__lift {
+  left: 32.72%;
+  top: -9.99%;
+  width: 64.83%;
+  height: 111.37%;
+  opacity: 0;
+  /* Stays under the still while it fades in, so the hand never turns see-through. */
+  transition: opacity 0s linear 400ms;
+}
+
+.phone-portfolio__still {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 360ms ease;
+}
+
+.phone-portfolio.is-lifting .phone-portfolio__lift,
+.phone-portfolio.is-lowering .phone-portfolio__lift { opacity: 1; transition: none; }
+.phone-portfolio.is-lifting .phone-portfolio__stage { animation: phone-rise 420ms ease-out; }
+.phone-portfolio.is-lowering .phone-portfolio__stage { animation: phone-leave 420ms ease-in 660ms forwards; }
+.phone-portfolio.is-open .phone-portfolio__still { opacity: 1; }
+/* The dimming and the grain fade together, in and out. A keyframe, because the
+   images are often cached and a transition from the loading state never runs. */
+.phone-portfolio.is-loading .phone-portfolio__backdrop,
+.phone-portfolio.is-loading .scene-grain { visibility: hidden; }
+.phone-portfolio.is-lifting .phone-portfolio__backdrop,
+.phone-portfolio.is-lifting .scene-grain { animation: phone-fade-in 420ms ease; }
+.phone-portfolio.is-lowering .phone-portfolio__backdrop,
+.phone-portfolio.is-lowering .scene-grain { animation: phone-fade-out 420ms ease 660ms forwards; }
+
+@keyframes phone-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes phone-fade-out {
+  to { opacity: 0; }
+}
+
+/* Fully below the screen, so the hand never pops in or out. */
+@keyframes phone-rise {
+  from { transform: translateY(100%); }
+}
+
+@keyframes phone-leave {
+  to { transform: translateY(100%); }
+}
+
+/* The glass of the phone in the still. Its left edge stops where the fingertips
+   do, so they are never cut off. Padding is in stage units: cqw inside this rule
+   would measure the whole view, not the screen. */
+.phone-portfolio__screen {
+  position: absolute;
+  left: 38.88%;
+  top: 9.35%;
+  width: 22.19%;
+  height: 78%;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--stage) * 0.005);
+  /* Inside the brass frame drawn on screen.webp. */
+  padding: calc(var(--stage) * 0.009) calc(var(--stage) * 0.01) calc(var(--stage) * 0.019);
+  border-radius: calc(var(--stage) * 0.019);
+  background: url("/assets/ui/phone/screen.webp") center / 100% 100%;
+  color: #e8d5af;
+  font-family: var(--font-pixelify-sans), monospace;
+  container-type: inline-size;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.phone-portfolio.is-open .phone-portfolio__screen {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.phone-portfolio__crest {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 5cqw;
+}
+
+.phone-portfolio__crest i {
+  width: 18cqw;
+  aspect-ratio: 240 / 28;
+  background: url("/assets/ui/phone/divider-line.webp") center / 100% 100%;
+}
+
+.phone-portfolio__crest img { width: 14cqw; }
+
+.phone-portfolio__title {
+  margin: 0;
+  text-align: center;
+  font-size: 8.5cqw;
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.phone-portfolio__filters {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: safe center;
+  gap: 4cqw;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2cqw;
+}
+
+.phone-portfolio__filter,
+.phone-portfolio__button,
+.phone-portfolio__card {
+  appearance: none;
+  position: relative;
+  isolation: isolate;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  outline: none;
+}
+
+/* The plates are stretched with nine-slicing, so their corners stay round. The
+   negative inset leaves room for the glow around each one. */
+.phone-portfolio__filter::before,
+.phone-portfolio__button::before,
+.phone-portfolio__card::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(var(--glow) * -1);
+  border-style: solid;
+  border-color: transparent;
+}
+
+.phone-portfolio__filter { flex: 0 0 auto; min-width: 22cqw; padding: 2cqw 5cqw; font-size: 4.6cqw; --glow: 1.5cqw; }
+.phone-portfolio__filter::before { border-width: 5.6cqw; border-image: url("/assets/ui/phone/filter.webp") 54 fill; }
+.phone-portfolio__filter.is-active::before,
+.phone-portfolio__filter:hover::before,
+.phone-portfolio__filter:focus-visible::before { border-image-source: url("/assets/ui/phone/filter-selected.webp"); }
+
+.phone-portfolio__scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3.6cqw;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 2cqw;
+}
+
+.phone-portfolio__card {
+  display: grid;
+  grid-template-columns: 37% 1fr auto;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3cqw;
+  padding: 1.4cqw 3cqw 1.4cqw 1.4cqw;
+  text-align: left;
+  --glow: 2cqw;
+}
+
+.phone-portfolio__card::before { border-width: 7cqw; border-image: url("/assets/ui/phone/card.webp") 52 fill; }
+
+/* The first card is lit until the pointer or keyboard picks another. */
+.phone-portfolio__card:hover::before,
+.phone-portfolio__card:focus-visible::before,
+.phone-portfolio__scroll:not(:hover):not(:focus-within) > .phone-portfolio__card:first-child::before {
+  border-image-source: url("/assets/ui/phone/card-selected.webp");
+}
+
+.phone-portfolio__card > img:first-child,
+.phone-portfolio__card > span:first-child {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 2.5cqw;
+  object-fit: cover;
+}
+
+.phone-portfolio__card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5cqw;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.phone-portfolio__card strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 5.4cqw;
+  font-weight: 400;
+  line-height: 1.15;
+}
+.phone-portfolio__chevron { height: 3.2cqw; }
+
+.phone-portfolio__card em,
+.phone-portfolio__category {
+  margin: 0;
+  color: #d9a452;
+  font-size: 4.8cqw;
+}
+
+.phone-portfolio__category { text-align: center; }
+
+.phone-portfolio__hero {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  flex-shrink: 0;
+  border: 1px solid #a1814b;
+  border-radius: 3cqw;
+  object-fit: cover;
+}
+
+.phone-portfolio__description {
+  margin: 0;
+  font-size: 5cqw;
+  line-height: 1.5;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.phone-portfolio__heading {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4cqw;
+  margin: 3cqw 0 0;
+  color: #d9a452;
+  font-size: 5.6cqw;
+  font-weight: 400;
+}
+
+.phone-portfolio__heading::before,
+.phone-portfolio__heading::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(161, 129, 75, 0.6);
+}
+
+.phone-portfolio__credits {
+  flex-shrink: 0;
+  margin: 0;
+  font-size: 4.8cqw;
+}
+
+.phone-portfolio__credits div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4cqw;
+  padding: 1.6cqw 0;
+  border-bottom: 1px solid rgba(161, 129, 75, 0.25);
+}
+
+.phone-portfolio__credits dt { color: #a1814b; }
+.phone-portfolio__credits dd { margin: 0; text-align: right; }
+
+.phone-portfolio__button {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 4cqw;
+  margin: 0 3cqw;
+  min-height: 13cqw;
+  text-decoration: none;
+  font-size: 4.8cqw;
+  --glow: 1.7cqw;
+}
+
+.phone-portfolio__button img { width: 4.2cqw; }
+.phone-portfolio__button img.is-forward { transform: scaleX(-1); }
+.phone-portfolio__button::before { border-width: 7.6cqw; border-image: url("/assets/ui/phone/button.webp") 63 fill; }
+.phone-portfolio__button:hover::before,
+.phone-portfolio__button:focus-visible::before,
+a.phone-portfolio__button::before { border-image-source: url("/assets/ui/phone/button-selected.webp"); }
+
+/* Water on the whole face of the phone, above the screen; clicks pass through. */
+.phone-portfolio__rain {
+  position: absolute;
+  left: 37.6%;
+  top: 4.2%;
+  width: 24.4%;
+  height: 86%;
+  border-radius: calc(var(--stage) * 0.028);
+  pointer-events: none;
+  animation: phone-fade-in 600ms ease;
+}
+
+.phone-portfolio.is-lowering .phone-portfolio__rain {
+  opacity: 0 !important; /* over the component's own strength */
+  transition: opacity 250ms ease;
+}
+
+.portfolio-editor__work {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(155, 112, 51, 0.5);
+}
+
+.portfolio-editor__image { width: 160px; border-radius: 4px; }
+
+.portfolio-editor__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Telescope ─────────────────────────────────────────── */
+.telescope {
+  --lens: min(82vh, 74vw);
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: rgba(0, 0, 0, 0.94);
+  touch-action: none;
+  user-select: none;
+  animation: telescope-raise 420ms ease-out;
+}
+
+@keyframes telescope-raise {
+  from { opacity: 0; transform: scale(1.12); }
+}
+
+.telescope .scene-grain { left: 0; }
+
+.telescope__barrel {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--lens) * 0.04);
+}
+
+.telescope__lens {
+  position: relative;
+  width: var(--lens);
+  aspect-ratio: 764 / 783;
+  cursor: grab;
+}
+
+.telescope__lens:active { cursor: grabbing; }
+
+.telescope__view {
+  position: absolute;
+  left: 4.6%;
+  top: 5%;
+  width: 90.6%;
+  height: 90.4%;
+  border-radius: 50%;
+}
+
+.telescope__ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.telescope__lens p {
+  position: absolute;
+  inset: 45% 0 auto;
+  text-align: center;
+  color: #e8d5af;
+}
+
+.telescope__wheel {
+  position: relative;
+  height: calc(var(--lens) * 0.52);
+  aspect-ratio: 163 / 578;
+  cursor: ns-resize;
+}
+
+.telescope__wheel canvas {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.telescope__wheel span {
+  position: absolute;
+  left: 27%;
+  top: 10%;
+  width: 48%;
+  height: 79%;
+  pointer-events: none;
+  background: repeating-linear-gradient(rgba(255, 214, 140, 0.34) 0 2px, transparent 2px 9px);
+  background-size: 100% 200%;
+  mix-blend-mode: overlay;
+}
+
+/* ── Inspecting an object ──────────────────────────────── */
+.inspect {
+  position: absolute;
+  inset: 0;
+  z-index: 40; /* over the scene buttons */
+  display: flex;
+  align-items: safe center;
+  justify-content: center;
+  overflow: hidden auto;
+  padding: 24px;
+  background: radial-gradient(ellipse at 50% 42%, rgba(30, 20, 10, 0.82), rgba(3, 3, 5, 0.94) 70%);
+  animation: inspect-dim 320ms ease-out;
+}
+
+@keyframes inspect-dim { from { opacity: 0; } }
+
+.inspect .scene-grain { position: fixed; left: 0; opacity: 0.12; }
+
+.inspect__stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(560px, 100%);
+  margin: auto 0;
+  text-align: center;
+}
+
+.inspect__object {
+  position: relative;
+  display: grid;
+  width: min(62vh, 82vw);
+  height: min(56vh, 82vw);
+  padding: 0;
+  border: 0;
+  background: none;
+  animation: inspect-lift 520ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.inspect__object.is-interactive { cursor: pointer; }
+
+/* The lamp light behind it. */
+.inspect__object::before {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  background: radial-gradient(closest-side, rgba(224, 160, 82, 0.26), transparent);
+  animation: inspect-glow 4s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes inspect-lift { from { opacity: 0; transform: translateY(40px) scale(0.7); } }
+@keyframes inspect-glow { to { opacity: 0.65; } }
+
+.inspect__object > img {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  filter: drop-shadow(0 22px 18px rgba(0, 0, 0, 0.6));
+  opacity: 0;
+  transform: perspective(900px) rotateY(-90deg);
+  transition: transform 200ms ease-in, opacity 0s linear 200ms;
+}
+
+/* The face turned away finishes first, then this one swings in. */
+.inspect__object > img.is-visible {
+  opacity: 1;
+  transform: perspective(900px) rotateY(0deg);
+  transition: transform 220ms ease-out 200ms, opacity 0s linear 200ms;
+}
+
+.inspect__title {
+  margin: 26px 0 0;
+  color: #d9a452;
+  font-size: clamp(20px, 3.4vh, 30px);
+  font-weight: 400;
+}
+
+.inspect__text {
+  max-width: 34em;
+  margin: 12px 0 0;
+  color: #e8d5af;
+  font-family: var(--font-pixelify-sans), monospace;
+  font-size: clamp(15px, 2.2vh, 19px);
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.inspect__hint {
+  margin: 18px 0 0;
+  color: #a1814b;
+  font-size: 13px;
+  animation: inspect-glow 1.4s ease-in-out infinite alternate;
+}
+
+/* A plain block: inside a flex box here the lock wheels collapse to nothing. */
+.inspect .layout-runtime-input { display: block; align-self: stretch; margin-top: 16px; }
+.inspect .digit-lock { justify-content: center; }
+.inspect .layout-runtime-input__field { max-width: 320px; }
+.inspect .layout-runtime-input__submit { display: block; margin: 12px auto 0; }
+
+.inspect__close {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 1;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #a1814b;
+  border-radius: 8px;
+  background: #15190f;
+  color: #e8d5af;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspect *, .inspect *::before { animation: none !important; transition: none !important; }
 }

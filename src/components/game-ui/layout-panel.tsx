@@ -308,6 +308,7 @@ type LayoutPanelProps = {
   onOpenDrawerEditor: () => void;
   onOpenCollectEditor: () => void;
   onOpenItemsRegistry: () => void;
+  onOpenPortfolioEditor: () => void;
   onPreviewDialogue: (dialogueId: string) => void;
 };
 
@@ -381,6 +382,7 @@ export function LayoutPanel({
   onOpenDrawerEditor,
   onOpenCollectEditor,
   onOpenItemsRegistry,
+  onOpenPortfolioEditor,
   onPreviewDialogue,
   rainLayers,
   onRainLayerChange,
@@ -635,6 +637,9 @@ export function LayoutPanel({
             </button>
             <button type="button" className="layout-panel__action" onClick={onOpenItemsRegistry}>
               Items
+            </button>
+            <button type="button" className="layout-panel__action" onClick={onOpenPortfolioEditor}>
+              My Work
             </button>
           </div>
         </LayoutPanelSection>
