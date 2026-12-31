@@ -2,7 +2,7 @@
 
 import { RAIN_SLIDER_DEFAULTS, toRainLayerPatch, type RainLayerSettings } from "@/lib/game/effects/rain-config";
 import { useEffect, useRef, useState, type ChangeEvent, useCallback } from "react";
-import { Directions, Expand, Grid3x3, Logout, Smartphone, Volume, Volume3 } from "pixelarticons/react";
+import { Directions, Expand, Grid3x3, Logout, Play, Smartphone, Volume, Volume3 } from "pixelarticons/react";
 import Link from "@tiptap/extension-link";
 import StarterKit from "@tiptap/starter-kit";
 import { useEditor } from "@tiptap/react";
@@ -219,8 +219,14 @@ export function PixelScene() {
 
     // One click can arrive twice; only the first schedules the action.
     if (completeTimerRef.current) return true;
-    completeTimerRef.current = setTimeout(() => {
+    // Handing something over to move on: the character gets up to leave first.
+    const leaves = config.action === "scene" && trigger === "item";
+    if (leaves) void controllerRef.current?.preloadLeave();
+
+    completeTimerRef.current = setTimeout(async () => {
+      const finished = leaves ? await controllerRef.current?.playLeave() : true;
       completeTimerRef.current = null;
+      if (finished === false) return;
       if (config.action === "reveal") {
         controllerRef.current?.showLayoutSprite(targetId, true);
       } else {
@@ -1521,6 +1527,18 @@ export function PixelScene() {
             </button>
             {auth.user ? (
               <>
+                {!isLayoutModeEnabled &&
+                layout.activeBuilderScene?.sprites.some((s) => s.runtimeType === "character-idle") ? (
+                  <button
+                    type="button"
+                    className="scene-icon-trigger"
+                    onClick={() => controllerRef.current?.toggleLeave()}
+                    title="Play / reset the leaving animation"
+                    aria-label="Play or reset the leaving animation"
+                  >
+                    <Play aria-hidden="true" />
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className={`scene-icon-trigger${isLayoutModeEnabled ? " is-active" : ""}`}
